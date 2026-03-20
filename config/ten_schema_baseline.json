@@ -1,0 +1,20 @@
+{
+  "generated_at": "2026-03-19T05:04:37",
+  "field_paths": [
+    "product.categories",
+    "product.categories[]",
+    "product.categories[].name",
+    "product.code",
+    "product.driftFieldX",
+    "product.driftFieldX.a",
+    "product.name",
+    "product.price",
+    "product.price.currencyIso",
+    "product.price.value",
+    "product.stock",
+    "product.stock.stockLevelStatus",
+    "product.url"
+  ],
+  "scanned_files": 1,
+  "product_samples": 1
+}

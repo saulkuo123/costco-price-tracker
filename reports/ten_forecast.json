@@ -1,0 +1,47 @@
+[
+  {
+    "sku": "104512",
+    "name": "義美 巧克力酥片 35公克 X 28入",
+    "brand": "義美",
+    "category": "餅乾、洋芋片",
+    "product_url": "https://www.costco.com.tw/Food-Dining/Snacks/Cookies-Chips/I-Mei-Chocolate-Chips-35-g-X-28-Pack/p/104512",
+    "latest_date": "2026-03-19",
+    "latest_price": 380.0,
+    "forecast_days": 7,
+    "forecast_price": 0.0,
+    "forecast_change_pct": -100.0,
+    "trend": "down",
+    "points": 3,
+    "confidence": 0.2241895262484641
+  },
+  {
+    "sku": "1116888",
+    "name": "翠果子櫻花米果禮盒 14公克 X 20包 X 2盒",
+    "brand": "翠果子櫻花米果禮盒",
+    "category": "餅乾、洋芋片",
+    "product_url": "https://www.costco.com.tw/Food-Dining/Snacks/Cookies-Chips/Trygoodz-Rice-Crackers-with-Almond-Gift-Pack-14-g-X-20-Pack-X-2-Box/p/1116888",
+    "latest_date": "2026-03-19",
+    "latest_price": 410.0,
+    "forecast_days": 7,
+    "forecast_price": 0.0,
+    "forecast_change_pct": -100.0,
+    "trend": "down",
+    "points": 3,
+    "confidence": 0.22274069955226622
+  },
+  {
+    "sku": "112958",
+    "name": "義美 小泡芙雙口味組合包 64公克 X 12入",
+    "brand": "義美",
+    "category": "餅乾、洋芋片",
+    "product_url": "https://www.costco.com.tw/Food-Dining/Snacks/Cookies-Chips/I-Mei-Puff-Combo-Pack-64-g-X-12-Pack/p/112958",
+    "latest_date": "2026-03-19",
+    "latest_price": 440.0,
+    "forecast_days": 7,
+    "forecast_price": 0.0,
+    "forecast_change_pct": -100.0,
+    "trend": "down",
+    "points": 3,
+    "confidence": 0.22152027481910916
+  }
+]

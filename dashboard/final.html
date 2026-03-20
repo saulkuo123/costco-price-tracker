@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Costco TW Tracker Dashboard</title>
+  <style>
+    :root {
+      --bg: #f4f7f9;
+      --card: #ffffff;
+      --ink: #13293d;
+      --sub: #54728c;
+      --accent: #005dab;
+      --good: #1b8f5a;
+      --bad: #c53d3d;
+    }
+    body {
+      margin: 0;
+      font-family: "Noto Sans TC", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top left, #dbeaff, transparent 40%), var(--bg);
+      color: var(--ink);
+    }
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    h1 {
+      margin: 0 0 12px 0;
+    }
+    .muted {
+      color: var(--sub);
+      margin-bottom: 16px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 4px 14px rgba(6, 33, 57, 0.08);
+    }
+    .kpi {
+      grid-column: span 3;
+    }
+    .half {
+      grid-column: span 6;
+    }
+    .full {
+      grid-column: span 12;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      border-bottom: 1px solid #e8eef4;
+      text-align: left;
+      padding: 6px 4px;
+    }
+    th {
+      color: var(--sub);
+      font-weight: 600;
+    }
+    .neg {
+      color: var(--good);
+      font-weight: 600;
+    }
+    .warn {
+      color: var(--bad);
+      font-weight: 600;
+    }
+    @media (max-width: 900px) {
+      .kpi, .half, .full {
+        grid-column: span 12;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Costco Taiwan Price Tracker Dashboard</h1>
+    <div class="muted">Auto-generated local dashboard from SQLite</div>
+    <div class="grid">
+      <div class="card kpi"><h3>Total Products</h3><div id="kpi-total"></div></div>
+      <div class="card kpi"><h3>Null Price Ratio</h3><div id="kpi-null"></div></div>
+      <div class="card kpi"><h3>Unavailable Products</h3><div id="kpi-unavailable"></div></div>
+      <div class="card kpi"><h3>Quality Status</h3><div id="kpi-quality"></div></div>
+
+      <div class="card half">
+        <h3>Food Index (Daily Avg)</h3>
+        <table id="tbl-food"></table>
+      </div>
+      <div class="card half">
+        <h3>Electronics Index (Daily Avg)</h3>
+        <table id="tbl-elec"></table>
+      </div>
+
+      <div class="card half">
+        <h3>Top Price Drops</h3>
+        <table id="tbl-drops"></table>
+      </div>
+      <div class="card half">
+        <h3>Stock Events (7d)</h3>
+        <table id="tbl-stock"></table>
+      </div>
+
+      <div class="card full">
+        <h3>Brand Dashboard</h3>
+        <table id="tbl-brands"></table>
+      </div>
+    </div>
+  </div>
+  <script>
+    const data = {"drops": [], "new_products": [{"sku": "1861988", "name": "DPS Insight 電競椅 深藍黑", "brand": "DPS", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-Insight-Gaming-Chair-Dark-Blue-Black/p/1861988", "first_seen_at": "2026-03-19T04:41:35", "first_price": 900.0, "latest_price": 900.0, "min_price": 900.0, "max_price": 900.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1518239", "name": "True Innovations 3D Insight電競椅含可調式頭枕", "brand": "True", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-3D-Insight-Gaming-Chair-with-Adjustable-Headrest/p/1518239", "first_seen_at": "2026-03-19T04:41:35", "first_price": 900.0, "latest_price": 900.0, "min_price": 900.0, "max_price": 900.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "155095", "name": "Sidiz Ringo 幼童學習椅 米色", "brand": "Sidiz", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Sidiz-Ringo-Kids-Chair-Beige/p/155095", "first_seen_at": "2026-03-19T04:41:35", "first_price": 1000.0, "latest_price": 1000.0, "min_price": 1000.0, "max_price": 1000.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "155094", "name": "Sidiz Ringo 幼童學習椅 綠色", "brand": "Sidiz", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Sidiz-Ringo-Kids-Chair-Green/p/155094", "first_seen_at": "2026-03-19T04:41:35", "first_price": 1000.0, "latest_price": 1000.0, "min_price": 1000.0, "max_price": 1000.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1861987", "name": "DPS Insight 電競椅 黑紅", "brand": "DPS", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-Insight-Gaming-Chair-Black-Red/p/1861987", "first_seen_at": "2026-03-19T04:41:35", "first_price": 900.0, "latest_price": 900.0, "min_price": 900.0, "max_price": 900.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "158373", "name": "2M2 兒童成長升降桌", "brand": "2M2", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/2M2-Kids-Adjustable-Desk/p/158373", "first_seen_at": "2026-03-19T04:41:35", "first_price": 2000.0, "latest_price": 2000.0, "min_price": 2000.0, "max_price": 2000.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1752566", "name": "True Innovations 網布椅", "brand": "True", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Business-Delivery/Office-Supplies-School-Electronics/Computer-Desk-Chair-Sets/True-Innovations-Mesh-Chair/p/1752566", "first_seen_at": "2026-03-19T04:41:35", "first_price": 3049.0, "latest_price": 3049.0, "min_price": 3049.0, "max_price": 3049.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1656724", "name": "True Innovations 辦公椅", "brand": "True", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-Task-Chair/p/1656724", "first_seen_at": "2026-03-19T04:41:35", "first_price": 2099.0, "latest_price": 2099.0, "min_price": 2099.0, "max_price": 2099.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "151428", "name": "Anda Seat 皮革電競椅 黑", "brand": "Anda", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Anda-Seat-Leather-Gaming-Chair-Black/p/151428", "first_seen_at": "2026-03-19T04:41:35", "first_price": 4499.0, "latest_price": 4499.0, "min_price": 4499.0, "max_price": 4499.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1782761", "name": "True Innovation 主管椅", "brand": "True", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovation-Managers-Chair/p/1782761", "first_seen_at": "2026-03-19T04:41:35", "first_price": 4299.0, "latest_price": 4299.0, "min_price": 4299.0, "max_price": 4299.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "143898", "name": "Sidiz T50 Air Light 人體工學全網辦公椅 深灰", "brand": "Sidiz", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Sidiz-T50-Air-Light-All-Mesh-Ergonomic-Office-Desk-Chair-Dark-Gray/p/143898", "first_seen_at": "2026-03-19T04:41:35", "first_price": 8499.0, "latest_price": 8499.0, "min_price": 8499.0, "max_price": 8499.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "158513", "name": "Flexispot 電動升降桌", "brand": "Flexispot", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Flexispot-Adjustable-Desk/p/158513", "first_seen_at": "2026-03-19T04:41:35", "first_price": 5099.0, "latest_price": 5099.0, "min_price": 5099.0, "max_price": 5099.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "132324", "name": "Ergoking 網布人體工學椅 171 S Plus系列", "brand": "Ergoking", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Ergoking-Mesh-Chair-171-S-Plus/p/132324", "first_seen_at": "2026-03-19T04:41:35", "first_price": 8899.0, "latest_price": 8899.0, "min_price": 8899.0, "max_price": 8899.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "156015", "name": "FlexiSpot 電動升降桌 GET156E-14070", "brand": "FlexiSpot", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/FlexiSpot-Adjustable-Desk-GET156E-14070/p/156015", "first_seen_at": "2026-03-19T04:41:35", "first_price": 5599.0, "latest_price": 5599.0, "min_price": 5599.0, "max_price": 5599.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "152647", "name": "Backbone Mamba Pro 全功能網座人體工學椅附腳踏", "brand": "Backbone", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Mamba-Pro-Full-Function-Mesh-Seat-Ergonomic-Chair-with-Footrest/p/152647", "first_seen_at": "2026-03-19T04:41:35", "first_price": 7499.0, "latest_price": 7499.0, "min_price": 7499.0, "max_price": 7499.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "132326", "name": "Ergoking 網布椅背人體工學椅 171-E 系列", "brand": "Ergoking", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Ergoking-Mesh-Chair-171-E/p/132326", "first_seen_at": "2026-03-19T04:41:35", "first_price": 5799.0, "latest_price": 5799.0, "min_price": 5799.0, "max_price": 5799.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1782904", "name": "DPS Insight 電競椅 黑金", "brand": "DPS", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-Insight-Gaming-Chair-Black-Gold/p/1782904", "first_seen_at": "2026-03-19T04:41:35", "first_price": 4389.0, "latest_price": 4389.0, "min_price": 4389.0, "max_price": 4389.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1752583", "name": "True Innovations 電競椅 黑白", "brand": "True", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-Gaming-Chair-Black-White/p/1752583", "first_seen_at": "2026-03-19T04:41:35", "first_price": 4099.0, "latest_price": 4099.0, "min_price": 4099.0, "max_price": 4099.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "158537", "name": "2M2 兒童成長升降椅 粉", "brand": "2M2", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/c/2M2-Kids-Adjustable-Chair-Pink/p/158537", "first_seen_at": "2026-03-19T04:41:35", "first_price": 3099.0, "latest_price": 3099.0, "min_price": 3099.0, "max_price": 3099.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "158376", "name": "2M2 兒童成長升降椅 藍", "brand": "2M2", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/c/2M2-Kids-Adjustable-Chair-Blue/p/158376", "first_seen_at": "2026-03-19T04:41:35", "first_price": 3099.0, "latest_price": 3099.0, "min_price": 3099.0, "max_price": 3099.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "154961", "name": "Herman Miller Aeron 人體工學辦公椅", "brand": "Herman", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Herman-Miller-Aeron-Adjustable-Mesh-Chair/p/154961", "first_seen_at": "2026-03-19T04:41:35", "first_price": 24499.0, "latest_price": 24499.0, "min_price": 24499.0, "max_price": 24499.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "152649", "name": "Backbone Hippo 兒童成長椅", "brand": "Backbone", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Hippo-Kids-Chair/p/152649", "first_seen_at": "2026-03-19T04:41:35", "first_price": 3399.0, "latest_price": 3399.0, "min_price": 3399.0, "max_price": 3399.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "149174", "name": "Backbone Dyback Lite 電動升降桌 100公分 X 60公分", "brand": "Backbone", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Dyback-Lite-Adjustable-Desk-100-cm-X-60-cm/p/149174", "first_seen_at": "2026-03-19T04:41:35", "first_price": 6999.0, "latest_price": 6999.0, "min_price": 6999.0, "max_price": 6999.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "143914", "name": "Backbone Fox 商用全網人體工學椅", "brand": "Backbone", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Fox-Mesh-Ergonomic-Office-Chair/p/143914", "first_seen_at": "2026-03-19T04:41:35", "first_price": 3599.0, "latest_price": 3599.0, "min_price": 3599.0, "max_price": 3599.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "398703", "name": "UCC 職人精選濾掛式咖啡 7公克 X 75入", "brand": "UCC", "category": "咖啡", "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/UCC-Drip-Coffee-7-g-X-75-Count/p/398703", "first_seen_at": "2026-03-19T04:41:35", "first_price": 144.0, "latest_price": 144.0, "min_price": 144.0, "max_price": 144.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "174199", "name": "親愛的白咖啡 三合一 30公克 X 80入", "brand": "親愛的白咖啡", "category": "咖啡", "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Darling-3-in-1-Coffee-30-g-X-80-Count/p/174199", "first_seen_at": "2026-03-19T04:41:35", "first_price": 130.0, "latest_price": 130.0, "min_price": 130.0, "max_price": 130.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "146964", "name": "西雅圖 雙焙濃拿鐵三合一 21公克 X 80入", "brand": "西雅圖", "category": "咖啡", "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Barista-Premium-Double-Rich-Latte-3-in-1-21-g-X-80-Pack/p/146964", "first_seen_at": "2026-03-19T04:41:35", "first_price": 130.0, "latest_price": 130.0, "min_price": 130.0, "max_price": 130.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "149178", "name": "益昌 生椰拿鐵 16公克 X 50入", "brand": "益昌", "category": "咖啡", "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/SIP-Perfect-Coconut-Latte-16-g-X-50-Pack/p/149178", "first_seen_at": "2026-03-19T04:41:35", "first_price": 80.0, "latest_price": 80.0, "min_price": 80.0, "max_price": 80.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1217294", "name": "科克蘭 有機衣索匹亞咖啡豆 907公克", "brand": "科克蘭", "category": "咖啡", "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Kirkland-Signature-Organic-Ethiopia-Coffee-Bean-907-g/p/1217294", "first_seen_at": "2026-03-19T04:41:35", "first_price": 699.0, "latest_price": 699.0, "min_price": 699.0, "max_price": 699.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1861693", "name": "科克蘭 精選中焙咖啡豆 1.13公斤", "brand": "科克蘭", "category": "咖啡", "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Kirkland-Signature-House-Blend-Coffee-Bean-113-kg/p/1861693", "first_seen_at": "2026-03-19T04:41:35", "first_price": 689.0, "latest_price": 689.0, "min_price": 689.0, "max_price": 689.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}], "stock_events": [], "food_index": [{"date": "2026-03-19", "avg_price": 2246.75, "min_price": 40.0, "max_price": 87119.0, "count": 48, "segment": "food"}], "electronics_index": [{"date": "2026-03-19", "avg_price": 3089.5, "min_price": 439.0, "max_price": 24499.0, "count": 48, "segment": "electronics"}], "brands": [{"brand": "科克蘭", "product_count": 30, "avg_price": 9242.0, "min_price": 279.0, "max_price": 87119.0, "changed_skus_7d": 0}, {"brand": "Apple", "product_count": 5, "avg_price": 2740.2, "min_price": 1149.0, "max_price": 4185.0, "changed_skus_7d": 0}, {"brand": "True", "product_count": 5, "avg_price": 2889.2, "min_price": 900.0, "max_price": 4299.0, "changed_skus_7d": 0}, {"brand": "Backbone", "product_count": 4, "avg_price": 5374.0, "min_price": 3399.0, "max_price": 7499.0, "changed_skus_7d": 0}, {"brand": "西雅圖", "product_count": 4, "avg_price": 528.25, "min_price": 130.0, "max_price": 689.0, "changed_skus_7d": 0}, {"brand": "2M2", "product_count": 3, "avg_price": 2732.6666666666665, "min_price": 2000.0, "max_price": 3099.0, "changed_skus_7d": 0}, {"brand": "DPS", "product_count": 3, "avg_price": 2063.0, "min_price": 900.0, "max_price": 4389.0, "changed_skus_7d": 0}, {"brand": "Looploop", "product_count": 3, "avg_price": 1125.6666666666667, "min_price": 779.0, "max_price": 1499.0, "changed_skus_7d": 0}, {"brand": "Sidiz", "product_count": 3, "avg_price": 3499.6666666666665, "min_price": 1000.0, "max_price": 8499.0, "changed_skus_7d": 0}, {"brand": "義美", "product_count": 3, "avg_price": 249.33333333333334, "min_price": 54.0, "max_price": 355.0, "changed_skus_7d": 0}, {"brand": "Belkin", "product_count": 2, "avg_price": 1414.0, "min_price": 1269.0, "max_price": 1559.0, "changed_skus_7d": 0}, {"brand": "Crown", "product_count": 2, "avg_price": 67.0, "min_price": 60.0, "max_price": 74.0, "changed_skus_7d": 0}, {"brand": "Ergoking", "product_count": 2, "avg_price": 7349.0, "min_price": 5799.0, "max_price": 8899.0, "changed_skus_7d": 0}, {"brand": "MAGEASY", "product_count": 2, "avg_price": 862.0, "min_price": 725.0, "max_price": 999.0, "changed_skus_7d": 0}, {"brand": "PQI", "product_count": 2, "avg_price": 1079.0, "min_price": 959.0, "max_price": 1199.0, "changed_skus_7d": 0}, {"brand": "Soodatek", "product_count": 2, "avg_price": 664.0, "min_price": 599.0, "max_price": 729.0, "changed_skus_7d": 0}, {"brand": "犀牛盾", "product_count": 2, "avg_price": 1484.0, "min_price": 1429.0, "max_price": 1539.0, "changed_skus_7d": 0}, {"brand": "硬咖啡", "product_count": 2, "avg_price": 632.0, "min_price": 625.0, "max_price": 639.0, "changed_skus_7d": 0}, {"brand": "綠聯", "product_count": 2, "avg_price": 619.0, "min_price": 439.0, "max_price": 799.0, "changed_skus_7d": 0}, {"brand": "ANKER", "product_count": 1, "avg_price": 1369.0, "min_price": 1369.0, "max_price": 1369.0, "changed_skus_7d": 0}], "quality": {"generated_at": "2026-03-19T04:41:40", "total_products": 120, "latest_null_price": 24, "latest_null_price_ratio": 0.2, "missing_category": 0, "duplicate_url_groups": 0, "stale_products": 0, "unavailable_products": 0, "status": "WARN"}};
+
+    const q = (id) => document.getElementById(id);
+    const fmt = (n) => n == null ? "N/A" : Number(n).toFixed(2);
+
+    q("kpi-total").textContent = data.quality.total_products;
+    q("kpi-null").textContent = (data.quality.latest_null_price_ratio * 100).toFixed(1) + "%";
+    q("kpi-unavailable").textContent = data.quality.unavailable_products;
+    q("kpi-quality").innerHTML = data.quality.status === "OK"
+      ? '<span class="neg">OK</span>'
+      : '<span class="warn">WARN</span>';
+
+    function renderTable(elId, headers, rows) {
+      const el = q(elId);
+      const head = "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
+      const body = rows.map(r => "<tr>" + r.map(c => `<td>${c}</td>`).join("") + "</tr>").join("");
+      el.innerHTML = head + body;
+    }
+
+    renderTable("tbl-food", ["Date", "Avg", "Count"], data.food_index.slice(-10).map(r => [r.date, fmt(r.avg_price), r.count]));
+    renderTable("tbl-elec", ["Date", "Avg", "Count"], data.electronics_index.slice(-10).map(r => [r.date, fmt(r.avg_price), r.count]));
+    renderTable("tbl-drops", ["Name", "Drop %", "Old", "New"], data.drops.slice(0, 10).map(r => [r.name, `-${r.drop_pct.toFixed(1)}%`, fmt(r.old_price), fmt(r.new_price)]));
+    renderTable("tbl-stock", ["Time", "Type", "Name"], data.stock_events.slice(0, 10).map(r => [r.crawled_at, r.event_type, r.name]));
+    renderTable("tbl-brands", ["Brand", "Products", "Avg Price", "Changed 7d"], data.brands.slice(0, 20).map(r => [r.brand, r.product_count, fmt(r.avg_price), r.changed_skus_7d]));
+  </script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+{
+  "run_date": "2026-03-19",
+  "drop_events": 0,
+  "new_products": 120,
+  "stock_events": 0,
+  "keyword_alerts": 0,
+  "drops": [],
+  "new_product_rows": [
+    {
+      "sku": "158373",
+      "name": "2M2 兒童成長升降桌",
+      "brand": "2M2",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/2M2-Kids-Adjustable-Desk/p/158373",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "158537",
+      "name": "2M2 兒童成長升降椅 粉",
+      "brand": "2M2",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/c/2M2-Kids-Adjustable-Chair-Pink/p/158537",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "158376",
+      "name": "2M2 兒童成長升降椅 藍",
+      "brand": "2M2",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/c/2M2-Kids-Adjustable-Chair-Blue/p/158376",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "149699",
+      "name": "ANKER A2674 336 GaN 67W 急速充電器 2入組",
+      "brand": "ANKER",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/ANKER-A2674-336-GaN-67W-Charger-2-Pack/p/149699",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "588286",
+      "name": "ASC 冷藏蛤蠣 800公克",
+      "brand": "ASC",
+      "category": "賣場-冷藏",
+      "product_url": "https://www.costco.com.tw/Warehouse-Only/Food-Beverages/Chilled/ASC-Chilled-Hard-Clams-800-g/p/588286",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "151428",
+      "name": "Anda Seat 皮革電競椅 黑",
+      "brand": "Anda",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Anda-Seat-Leather-Gaming-Chair-Black/p/151428",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "132521",
+      "name": "Apple AirTag 4件裝",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-AirTag-4-Pack/p/132521",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "155889",
+      "name": "Apple MagSafe 充電器 1公尺",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-MagSafe-Charger-1-m/p/155889",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "143001",
+      "name": "Apple Pencil (USB-C)",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-USB-C/p/143001",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "151681",
+      "name": "Apple Pencil (第 1 代)",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-1st-Generation/p/151681",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "150078",
+      "name": "Apple Pencil Pro",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-Pro/p/150078",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "431281",
+      "name": "Art Is Coffee 托利馬精選咖啡豆",
+      "brand": "Art",
+      "category": "咖啡",
+      "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Art-Is-Coffee-Tolima-Coffee-Bean-907-g/p/431281",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "149174",
+      "name": "Backbone Dyback Lite 電動升降桌 100公分 X 60公分",
+      "brand": "Backbone",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Dyback-Lite-Adjustable-Desk-100-cm-X-60-cm/p/149174",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "143914",
+      "name": "Backbone Fox 商用全網人體工學椅",
+      "brand": "Backbone",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Fox-Mesh-Ergonomic-Office-Chair/p/143914",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "152649",
+      "name": "Backbone Hippo 兒童成長椅",
+      "brand": "Backbone",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Hippo-Kids-Chair/p/152649",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "152647",
+      "name": "Backbone Mamba Pro 全功能網座人體工學椅附腳踏",
+      "brand": "Backbone",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Mamba-Pro-Full-Function-Mesh-Seat-Ergonomic-Chair-with-Footrest/p/152647",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "151025",
+      "name": "Belkin BoostCharge Pro 10K自帶線行動電源 2入",
+      "brand": "Belkin",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/BoostCharge-Power-Bank-10K-with-Integrated-Cable-2-Pack/p/151025",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "144264",
+      "name": "Belkin 行動電源 2入組合包",
+      "brand": "Belkin",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Belkin-Power-Bank-2-Pack/p/144264",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "126883",
+      "name": "Crown 多穀牛奶夾心餅乾 24公克 X 32入",
+      "brand": "Crown",
+      "category": "餅乾、洋芋片",
+      "product_url": "https://www.costco.com.tw/Food-Dining/Snacks/Cookies-Chips/Crown-Multigrain-Milk-Sandwich-Crackers-24-g-X-32-Pack/p/126883",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "144751",
+      "name": "Crown 穀物麥香餅 24公克 X 40入",
+      "brand": "Crown",
+      "category": "餅乾、洋芋片",
+      "product_url": "https://www.costco.com.tw/Food-Dining/Snacks/Cookies-Chips/Crown-Grain-Biscuit-24-g-X-40-Pack/p/144751",
+      "first_seen_at": "2026-03-19T04:41:34"
+    }
+  ],
+  "stock_event_rows": [],
+  "keyword_alert_rows": []
+}

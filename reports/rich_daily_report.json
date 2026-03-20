@@ -1,0 +1,312 @@
+{
+  "run_date": "2026-03-19",
+  "summary": {
+    "price_changes": 0,
+    "new_products": 192,
+    "included_changes": 0,
+    "included_new_products": 50
+  },
+  "price_changes": [],
+  "new_products": [
+    {
+      "sku": "153862",
+      "name": "Acer Gaming USB-A to USB-C 1公尺 白 + USB-C to USB-C 1.2公尺 白 + USB-C to USB-C 2公尺 白 珪膠編織線 3入組",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Acer-Gaming-USB-A-to-USB-C-1-m-White-USB-C-to-USB-C-12-m-White-USB-C-to-USB-C-2-m-White-Silicone-Braided-Cable-3-Pack-Set/p/153862",
+      "first_seen_at": "2026-03-19T04:00:15"
+    },
+    {
+      "sku": "157724",
+      "name": "Acer 無線靜⾳鍵盤滑⿏組 AAK41A",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Acer-Wireless-Silent-Keyboard-Mouse-Combo-AAK41A/p/157724",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "147654",
+      "name": "Apple 240W USB-C 充電連接線 (2 公尺)",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-240W-USB-C-Charge-Cable-2-m/p/147654",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "147653",
+      "name": "Apple 60W USB-C 充電連接線 (1 公尺)",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-60W-USB-C-Charge-Cable-1-m/p/147653",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "147556",
+      "name": "Apple 70W USB-C 電源轉接器",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-70W-USB-C-Power-Adapter/p/147556",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "147655",
+      "name": "Apple EarPods (USB-C)",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-EarPods-USB-C/p/147655",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "147031",
+      "name": "Apple EarPods 具備 Lightning 連接器 (MWTY3FE/A)",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-EarPods-with-Lightning-Connector-MWTY3FEA/p/147031",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "431281",
+      "name": "Art Is Coffee 托利馬精選咖啡豆",
+      "url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Art-Is-Coffee-Tolima-Coffee-Bean-907-g/p/431281",
+      "first_seen_at": "2026-03-19T03:59:38"
+    },
+    {
+      "sku": "150074-B",
+      "name": "Beats Solo Buds 真無線藍牙入耳式耳機",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Beats-Solo-Buds-True-Wireless-Earbuds/p/150074-B",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "151411",
+      "name": "Bibigo 冷凍蝦煎餃 600公克",
+      "url": "https://www.costco.com.tw/Food-Dining/Frozen-Fresh-Food/Frozen-Meals/Bibigo-Frozen-Whole-Shrimp-Mandu-600g/p/151411",
+      "first_seen_at": "2026-03-19T03:59:40"
+    },
+    {
+      "sku": "130463",
+      "name": "Blupura 義大利氣泡水機專用淨水器NANO-4XT替換濾心組 (含4支濾心)",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Blupura-NANO-4XT-Water-Filter/p/130463",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "107196",
+      "name": "Brita mypure A1 櫥下型長效型濾水系統 (含A1000濾芯二入)",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-mypure-A1-Compact-Water-Filtration-System-Including-A1000-Filter-Cartridge-x-2/p/107196",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "109837",
+      "name": "Brita mypure P1 櫥下型硬水軟化濾水系統 (含P1000 濾芯二入)",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-mypure-P1-Compact-Water-Filtration-System-Including-P1000-Filter-Cartridge-x-2/p/109837",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "109859",
+      "name": "Brita mypure P3000 櫥下型硬水軟化濾水系統 ON LINE LED (含P1000濾芯一入＋P3000 濾芯一入)",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-mypure-P3000-Compact-Water-Filtration-System-Including-P1000-Filter-Cartridge-x-1-P3000-Filter-Cartridge-x-1/p/109859",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "89690",
+      "name": "Brita mypure P3000 硬水軟化長效型濾芯 單入",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-mypure-P3000-Filter-Cartridge/p/89690",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "153605",
+      "name": "Brita mypure pro X6 超濾櫥下4段濾水系統 含X6濾芯組+鵝頸龍頭",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-mypure-pro-X6-4-Stage-Ultra-Filtration-System-with-X6-Filter-Set-Goose-Neck-Faucet/p/153605",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "128963",
+      "name": "Brita mypure pro X6 超濾濾芯組盒+離子交換樹脂濾芯一支",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-mypure-pro-X6-Filter-Cartridges-Set-mypure-pro-ION-X-Filter-Cartridge-1-Piece/p/128963",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "128961",
+      "name": "Brita mypure pro X9 超微濾濾芯組盒+離子交換樹脂濾芯一支",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-mypure-pro-X9-Filter-Cartridges-Set-mypure-pro-ION-X-Filter-Cartridge-1-Piece/p/128961",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "153607",
+      "name": "Brita mypure pro X9 超濾櫥下4段濾水系統 含X9濾芯組+鵝頸龍頭",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-mypure-pro-X9-4-Stage-Ultra-Filtration-System-with-X9-Filter-Set-Goose-Neck-Faucet/p/153607",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "139333",
+      "name": "Brita 櫥下型濾芯二入組 A1000",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-Water-Filter-2-Pack-A1000/p/139333",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "139334",
+      "name": "Brita 櫥下型濾芯二入組 P1000",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-Water-Filter-2-Pack-P1000/p/139334",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "153603",
+      "name": "Brita 櫥下瞬熱飲水機 + X9濾芯組 含瞬熱龍頭",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-Water-Dispenser-System-X9-Filter-Combo-Set-with-Instant-Hot-Faucet/p/153603",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "153604",
+      "name": "Brita 櫥下瞬熱飲水機 ＋ X6濾芯組 含瞬熱龍頭",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Exhibitions/Appliances/Brita-Water-Dispenser-System-X6-Filter-Combo-Set-with-Instant-Hot-Faucet/p/153604",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "159947",
+      "name": "EDIFIER W820NB Plus 無線降噪耳罩耳機",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/EDIFIER-W820NB-Plus-wireless-headphones/p/159947",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "131605",
+      "name": "Esense 時尚玩家桌墊鼠墊",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Esense-Fashion-Table-Mat-Mousepad/p/131605",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "330303",
+      "name": "Galileo 冷凍迷你瑪格麗特披薩 30公克 X 24入",
+      "url": "https://www.costco.com.tw/Food-Dining/Frozen-Fresh-Food/Frozen-Meals/Galileo-Frozen-Mini-Margherita-Pizza-30-g-X-24-Count/p/330303",
+      "first_seen_at": "2026-03-19T03:59:40"
+    },
+    {
+      "sku": "135229",
+      "name": "HAWK MONITOR STAND可調高度螢幕置物架含抽屜54 X 24 X高10-15 CM",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/HAWK-MONITOR-STAND54-X-24-X10-15-CM/p/135229",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "135869",
+      "name": "IRIS OHYAMA 獨臂螢幕支架夾式 DA-4550",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/IRIS-OHYAMA-Monitor-Arm-Clamp-Type-DA-4550/p/135869",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "128091",
+      "name": "J5create 8合一磁吸式擴充基座套件組 JCD387",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/J5create-Ultradrive-Kit-Usb-C-Dock-JCD387/p/128091",
+      "first_seen_at": "2026-03-19T04:00:18"
+    },
+    {
+      "sku": "153876",
+      "name": "JBL Live 670NC 耳罩式降噪藍牙耳機",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/JBL-Live-670NC-Over-ear-Noise-Cancelling-Bluetooth-Headphones/p/153876",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "156906",
+      "name": "JBL Sense Lite 開放式藍牙耳機",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/JBL-Sense-Lite-True-Wireless-Headphones/p/156906",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "153867",
+      "name": "JLab Jbuds Lux ANC 降噪耳罩式藍牙耳機",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/JLab-Jbuds-Lux-ANC-Noise-Cancelling-Bluetooth-Headphones/p/153867",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "156907",
+      "name": "Jabra Evolve 10 頭戴式 USB 有線耳機麥克風",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Jabra-Evolve-10-Wired-Headset-with-Noise-Cancelling-Microphone/p/156907",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "330716",
+      "name": "Jose's 香草味咖啡豆 1.36公斤",
+      "url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Joses-Vanilla-Nut-Whole-Bean-Coffee-136-kg/p/330716",
+      "first_seen_at": "2026-03-19T03:59:38"
+    },
+    {
+      "sku": "154461",
+      "name": "KOH 純椰子水 250毫升 X 24入",
+      "url": "https://www.costco.com.tw/Food-Dining/Drinks/Beverages-Juice/KOH-100-Coconut-Water-250-ml-X-24-Count/p/154461",
+      "first_seen_at": "2026-03-19T03:59:37"
+    },
+    {
+      "sku": "75130",
+      "name": "Koh 純椰子汁 1公升 X 6入",
+      "url": "https://www.costco.com.tw/Food-Dining/Drinks/Beverages-Juice/Koh-100-Pure-Coconut-Water-1-L-X-6-Count/p/75130",
+      "first_seen_at": "2026-03-19T03:59:37"
+    },
+    {
+      "sku": "152619",
+      "name": "MAGEASY EasyPaper Note 類紙膜書寫款抗藍光保護貼",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/MAGEASY-EasyPaper-Note/p/152619",
+      "first_seen_at": "2026-03-19T04:00:15"
+    },
+    {
+      "sku": "152620",
+      "name": "MAGEASY EasyPaper Note 類紙膜書寫款抗藍光保護貼 適用於 iPad mini 7 2024 / A17 Pro / iPad mini 6 2021",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/MAGEASY-EasyPaper-Note-for-iPad-mini-7-2024-A17-Pro-iPad-mini-6-2021/p/152620",
+      "first_seen_at": "2026-03-19T04:00:15"
+    },
+    {
+      "sku": "152623",
+      "name": "MAGEASY EasyPaper 類紙膜繪圖款保護貼",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/MAGEASY-EasyPaper/p/152623",
+      "first_seen_at": "2026-03-19T04:00:15"
+    },
+    {
+      "sku": "152621",
+      "name": "MAGEASY EasyPaper 類紙膜繪圖款保護貼",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/MAGEASY-EasyPaper/p/152621",
+      "first_seen_at": "2026-03-19T04:00:15"
+    },
+    {
+      "sku": "155050",
+      "name": "MAGEASY Odyssey 抗衝擊磁扣手繩耳機殼 AirPods 4",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Odyssey-with-Wrist-Strap-Magnetic-Closure-AirPods-Protective-Case-for-Airpods-4/p/155050",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "155051",
+      "name": "MAGEASY Odyssey 抗衝擊磁扣手繩耳機殼 AirPods Pro 1 & 2",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Odyssey-with-Wrist-Strap-Magnetic-Closure-AirPods-Protective-Case-for-AirPods-Pro-1-2/p/155051",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "155043",
+      "name": "MAGEASY Odyssey 抗衝擊磁扣耳機殼 AirPods 4",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Odyssey-Magnetic-Closure-AirPods-Protective-Case-for-Airpods-4/p/155043",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "155044",
+      "name": "MAGEASY Odyssey 抗衝擊磁扣耳機殼 AirPods Pro 1 & 2",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Odyssey-Magnetic-Closure-AirPods-Protective-Case-for-AirPods-Pro-1-2/p/155044",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "155049",
+      "name": "MAGEASY Roam 城市漫遊耳機保護殼 AirPods 1 & 2",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Roam-Case-for-AirPods-1-2-Translucent/p/155049",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "155048",
+      "name": "MAGEASY Roam 城市漫遊耳機保護殼 AirPods 4",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Roam-Case-for-AirPods-4/p/155048",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "157602",
+      "name": "MAGEASY Roam 城市漫遊耳機保護殼 AirPods Pro 3",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Roam-Case-for-AirPods-Pro-3/p/157602",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "155040",
+      "name": "MAGEASY Skin 耳機保護殼 AirPods 4",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Skin-AirPods-Case-for-AirPods-4/p/155040",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "155041",
+      "name": "MAGEASY Skin 耳機保護殼 AirPods Pro 1 & 2",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Skin-AirPods-Case-for-AirPods-Pro-1-2/p/155041",
+      "first_seen_at": "2026-03-19T04:00:17"
+    },
+    {
+      "sku": "157601",
+      "name": "MAGEASY Skin 耳機保護殼 AirPods Pro 3",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Skin-AirPods-Case-for-AirPods-Pro-3/p/157601",
+      "first_seen_at": "2026-03-19T04:00:17"
+    }
+  ]
+}

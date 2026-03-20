@@ -1,0 +1,45 @@
+[
+  {
+    "category": "餅乾、洋芋片",
+    "overall_avg": 452.4666666666667,
+    "peak_month": "02",
+    "peak_index": 1.2155591572123177,
+    "trough_month": "03",
+    "trough_index": 0.7844408427876823,
+    "seasonality_strength": 0.43111831442463533,
+    "months_covered": 2,
+    "points": 33,
+    "monthly_index": {
+      "02": 1.2155591572123177,
+      "03": 0.7844408427876823
+    }
+  },
+  {
+    "category": "手機、平板周邊",
+    "overall_avg": 1378.0833333333333,
+    "peak_month": "03",
+    "peak_index": 1.0,
+    "trough_month": "03",
+    "trough_index": 1.0,
+    "seasonality_strength": 0.0,
+    "months_covered": 1,
+    "points": 24,
+    "monthly_index": {
+      "03": 1.0
+    }
+  },
+  {
+    "category": "電腦桌椅",
+    "overall_avg": 5500.666666666667,
+    "peak_month": "03",
+    "peak_index": 1.0,
+    "trough_month": "03",
+    "trough_index": 1.0,
+    "seasonality_strength": 0.0,
+    "months_covered": 1,
+    "points": 24,
+    "monthly_index": {
+      "03": 1.0
+    }
+  }
+]

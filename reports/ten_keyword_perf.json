@@ -1,0 +1,12 @@
+[
+  {
+    "keyword": "咖啡",
+    "enabled": true,
+    "drop_hits": 0,
+    "new_hits": 0,
+    "drop_amount_total": 0.0,
+    "avg_drop_pct": 0.0,
+    "performance_score": 0.0,
+    "window_days": 60
+  }
+]

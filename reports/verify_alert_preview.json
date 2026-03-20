@@ -1,0 +1,172 @@
+{
+  "run_date": "2026-03-19",
+  "drop_events": 0,
+  "new_products": 192,
+  "stock_events": 0,
+  "keyword_alerts": 0,
+  "drops": [],
+  "new_product_rows": [
+    {
+      "sku": "158373",
+      "name": "2M2 兒童成長升降桌",
+      "brand": "2M2",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/2M2-Kids-Adjustable-Desk/p/158373",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "158537",
+      "name": "2M2 兒童成長升降椅 粉",
+      "brand": "2M2",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/c/2M2-Kids-Adjustable-Chair-Pink/p/158537",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "158376",
+      "name": "2M2 兒童成長升降椅 藍",
+      "brand": "2M2",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/c/2M2-Kids-Adjustable-Chair-Blue/p/158376",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "149699",
+      "name": "ANKER A2674 336 GaN 67W 急速充電器 2入組",
+      "brand": "ANKER",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/ANKER-A2674-336-GaN-67W-Charger-2-Pack/p/149699",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "588286",
+      "name": "ASC 冷藏蛤蠣 800公克",
+      "brand": "ASC",
+      "category": "賣場-冷藏",
+      "product_url": "https://www.costco.com.tw/Warehouse-Only/Food-Beverages/Chilled/ASC-Chilled-Hard-Clams-800-g/p/588286",
+      "first_seen_at": "2026-03-19T04:36:04"
+    },
+    {
+      "sku": "151428",
+      "name": "Anda Seat 皮革電競椅 黑",
+      "brand": "Anda",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Anda-Seat-Leather-Gaming-Chair-Black/p/151428",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "149119",
+      "name": "Apple AirPods 4",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-4/p/149119",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "149120",
+      "name": "Apple AirPods 4 主動式降噪款",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-4-With-Active-Noise-Cancellation/p/149120",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "149074-B",
+      "name": "Apple AirPods Max 主動降噪外罩式耳機",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-Max/p/149074-B",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "158000",
+      "name": "Apple AirPods Pro 3",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-Pro-3/p/158000",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "132521",
+      "name": "Apple AirTag 4件裝",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-AirTag-4-Pack/p/132521",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "147655",
+      "name": "Apple EarPods (USB-C)",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-EarPods-USB-C/p/147655",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "147031",
+      "name": "Apple EarPods 具備 Lightning 連接器 (MWTY3FE/A)",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-EarPods-with-Lightning-Connector-MWTY3FEA/p/147031",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "155889",
+      "name": "Apple MagSafe 充電器 1公尺",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-MagSafe-Charger-1-m/p/155889",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "143001",
+      "name": "Apple Pencil (USB-C)",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-USB-C/p/143001",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "151681",
+      "name": "Apple Pencil (第 1 代)",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-1st-Generation/p/151681",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "150078",
+      "name": "Apple Pencil Pro",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-Pro/p/150078",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "149174",
+      "name": "Backbone Dyback Lite 電動升降桌 100公分 X 60公分",
+      "brand": "Backbone",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Dyback-Lite-Adjustable-Desk-100-cm-X-60-cm/p/149174",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "143914",
+      "name": "Backbone Fox 商用全網人體工學椅",
+      "brand": "Backbone",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Fox-Mesh-Ergonomic-Office-Chair/p/143914",
+      "first_seen_at": "2026-03-19T04:36:06"
+    },
+    {
+      "sku": "152649",
+      "name": "Backbone Hippo 兒童成長椅",
+      "brand": "Backbone",
+      "category": "電腦桌椅",
+      "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Backbone-Hippo-Kids-Chair/p/152649",
+      "first_seen_at": "2026-03-19T04:36:06"
+    }
+  ],
+  "stock_event_rows": [],
+  "keyword_alert_rows": []
+}

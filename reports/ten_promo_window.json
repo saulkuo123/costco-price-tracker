@@ -1,0 +1,62 @@
+[
+  {
+    "sku": "126883",
+    "name": "Crown 多穀牛奶夾心餅乾 24公克 X 32入",
+    "brand": "Crown",
+    "category": "餅乾、洋芋片",
+    "product_url": "https://www.costco.com.tw/Food-Dining/Snacks/Cookies-Chips/Crown-Multigrain-Milk-Sandwich-Crackers-24-g-X-32-Pack/p/126883",
+    "promo_start": "2026-03-01T16:00:00.000Z",
+    "promo_end": "2026-03-20T15:59:59.999Z",
+    "promo_discount": 60.0,
+    "status": "active",
+    "days_left": 1
+  },
+  {
+    "sku": "156970",
+    "name": "Kid-O 奶油三明治家庭號 1530公克",
+    "brand": "Kid-O",
+    "category": "餅乾、洋芋片",
+    "product_url": "https://www.costco.com.tw/Food-Dining/Snacks/Cookies-Chips/Kid-O-Butter-Cracker-Sandwich-1530-g/p/156970",
+    "promo_start": "2026-03-15T16:00:00.000Z",
+    "promo_end": "2026-03-22T15:59:59.999Z",
+    "promo_discount": 70.0,
+    "status": "active",
+    "days_left": 3
+  },
+  {
+    "sku": "155095",
+    "name": "Sidiz Ringo 幼童學習椅 米色",
+    "brand": "Sidiz",
+    "category": "電腦桌椅",
+    "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Sidiz-Ringo-Kids-Chair-Beige/p/155095",
+    "promo_start": "2026-03-08T16:00:00.000Z",
+    "promo_end": "2026-03-22T15:59:59.999Z",
+    "promo_discount": 1000.0,
+    "status": "active",
+    "days_left": 3
+  },
+  {
+    "sku": "155094",
+    "name": "Sidiz Ringo 幼童學習椅 綠色",
+    "brand": "Sidiz",
+    "category": "電腦桌椅",
+    "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Sidiz-Ringo-Kids-Chair-Green/p/155094",
+    "promo_start": "2026-03-08T16:00:00.000Z",
+    "promo_end": "2026-03-22T15:59:59.999Z",
+    "promo_discount": 1000.0,
+    "status": "active",
+    "days_left": 3
+  },
+  {
+    "sku": "1518239",
+    "name": "True Innovations 3D Insight電競椅含可調式頭枕",
+    "brand": "True",
+    "category": "電腦桌椅",
+    "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-3D-Insight-Gaming-Chair-with-Adjustable-Headrest/p/1518239",
+    "promo_start": "2026-03-08T16:00:00.000Z",
+    "promo_end": "2026-03-22T15:59:59.999Z",
+    "promo_discount": 900.0,
+    "status": "active",
+    "days_left": 3
+  }
+]

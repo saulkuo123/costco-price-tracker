@@ -1,0 +1,21 @@
+{
+  "raw_path": "raw/backfill_custom",
+  "start_date": "2026-03-10",
+  "end_date": "2026-03-10",
+  "files_scanned": 1,
+  "files_used": 1,
+  "products_in_payload": 1,
+  "snapshots_parsed": 1,
+  "new_products": 1,
+  "updated_products": 0,
+  "inserted_price_rows": 1,
+  "by_date": {
+    "2026-03-10": {
+      "files": 1,
+      "fetched": 1,
+      "new": 1,
+      "updated": 0,
+      "price_rows": 1
+    }
+  }
+}

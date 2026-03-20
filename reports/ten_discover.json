@@ -1,0 +1,62 @@
+[
+  {
+    "code": "WH0810",
+    "name": "賣場-冷藏",
+    "count": 204,
+    "query": ":relevance:category:WH0810",
+    "url": "/search?q=%3Arelevance%3Acategory%3AWH0810",
+    "tags": [
+      "food"
+    ]
+  },
+  {
+    "code": "10402",
+    "name": "手機、平板周邊",
+    "count": 178,
+    "query": ":relevance:category:10402",
+    "url": "/search?q=%3Arelevance%3Acategory%3A10402",
+    "tags": [
+      "electronics"
+    ]
+  },
+  {
+    "code": "90201",
+    "name": "餅乾、洋芋片",
+    "count": 176,
+    "query": ":relevance:category:90201",
+    "url": "/search?q=%3Arelevance%3Acategory%3A90201",
+    "tags": [
+      "food"
+    ]
+  },
+  {
+    "code": "90804",
+    "name": "冷凍調理",
+    "count": 105,
+    "query": ":relevance:category:90804",
+    "url": "/search?q=%3Arelevance%3Acategory%3A90804",
+    "tags": [
+      "food"
+    ]
+  },
+  {
+    "code": "90801",
+    "name": "冷凍海鮮、肉品",
+    "count": 103,
+    "query": ":relevance:category:90801",
+    "url": "/search?q=%3Arelevance%3Acategory%3A90801",
+    "tags": [
+      "food"
+    ]
+  },
+  {
+    "code": "90206",
+    "name": "咖啡",
+    "count": 85,
+    "query": ":relevance:category:90206",
+    "url": "/search?q=%3Arelevance%3Acategory%3A90206",
+    "tags": [
+      "food"
+    ]
+  }
+]

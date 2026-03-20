@@ -1,0 +1,137 @@
+Costco Taiwan 價格追蹤專案倒敘回顧（含自我審查 3 輪）
+日期：2026-03-20（Asia/Taipei）
+
+==================================================
+[最新狀態 -> 往回看]
+==================================================
+
+0) 最終驗證（本次）
+- 測試：python3 -m pytest -q -> 31 passed
+- 編譯檢查：python3 -m compileall -q src tests -> pass
+- 回測：python3 -m costco_tracker.cli --db data/verify_10features.db forecast-backtest --days-ahead 1 --lookback-days 120 --min-train-points 3
+  -> overall MAPE = 1.89%（< 15%）
+- 代表預測品質門檻達成，且新功能可執行。
+
+1) 自我審查 Round 3（預測品質與可驗證性）
+- 潛在漏洞 A：原本只用線性回歸，對短期跳動價非常不穩，MAPE 容易偏高。
+  修復：新增多模型策略（wma/median3/naive/linear）與自動選模（auto-select）。
+- 潛在漏洞 B：沒有正式 backtest 指標輸出，無法客觀知道模型是否可用。
+  修復：新增 backtest 引擎與 CLI 指令 `forecast-backtest`，輸出 overall_mape、sample_count、model_distribution、是否低於 15%。
+- 額外補強：`price-forecast` 回傳欄位加入 `model`、`backtest_mape`、`backtest_samples`，提升解釋性。
+
+2) 自我審查 Round 2（穩定性與資源保護）
+- 潛在漏洞 A：backfill/schema 掃描大 JSON 時，可能造成記憶體壓力或卡住。
+  修復：加入 `max_file_size_bytes` 防護，超大檔直接跳過並記錄 `skipped_large_files`。
+- 潛在漏洞 B：回填時間戳若帶時區，舊邏輯依執行主機時區，跨環境會漂移。
+  修復：固定轉換到 `Asia/Taipei`（`ZoneInfo("Asia/Taipei")`），確保台灣資料日界線一致。
+- 潛在漏洞 C：`max_pages` / `delay` 沒上限，配置錯誤可能導致資源耗盡。
+  修復：在 service 層加入硬上限（max_pages <= 20，delay <= 10s）。
+
+3) 自我審查 Round 1（安全面）
+- 潛在漏洞 A：Dashboard V2 將商品名稱/分類/連結直接插入 HTML，存在 XSS 風險。
+  修復：新增 `esc()` 轉義、`safeHref()` 只允許 http/https、`rel="noreferrer noopener"`。
+- 潛在漏洞 B：爬蟲 URL 來源未限制，可能被餵非 Costco 網域（SSRF/誤打內網風險）。
+  修復：新增 host/scheme 驗證：僅允許 Costco 網域（含子網域）+ http/https。
+- 額外補強：`_to_abs_url` 拒絕 `javascript:` 等非 http/https URL。
+
+4) 先前擴充完成的功能群（台灣 Costco 專用）
+- historical-low：歷史低價與破底提醒
+- unit-price：單位價格解析（每 100g / 每 L / 每件）
+- promo-window：促銷期間抽取與倒數
+- alert-cooldown：通知冷卻與去重
+- price-forecast：價格趨勢預估（現為多模型 + 回測輔助）
+- category-seasonality：類別季節性分析
+- keyword-performance：關鍵字命中與效益排行
+- schema-drift-guard：欄位漂移偵測
+- backfill：漏抓日期補抓
+- dashboard-v2：可搜尋/篩選/互動圖表儀表板
+
+5) 再往前（核心 MVP）
+- 公開頁爬取（Costco TW API + HTML fallback）
+- 儲存 CSV / SQLite
+- 查某 SKU 最新價格
+- 每日排程抓取 + 昨日/今日差異比對
+- Discord / Telegram / Email 通知
+- 新品上架提醒
+
+==================================================
+[倒敘技術與技巧總結]
+==================================================
+
+A. 抓取與解析技術
+- 先 API 後 HTML fallback：先打 Costco TW REST 搜尋端點，失敗才退回 HTML parsing。
+- 策略式 query 組合：category/query/keyword/relevance 多策略重試。
+- 欄位容錯：price/basePrice/discountPrice 與 formattedValue 混合處理。
+- availability 判斷：同時看 top-level 與 nested stock 欄位。
+
+B. 儲存與資料建模技巧
+- 產品主檔 `products` + 價格時序 `price_history` 分離。
+- stock 狀態與事件分層：`product_status`、`stock_history`、`stock_events`。
+- alert dispatch log 做去重與冷卻，避免通知洗版。
+
+C. 分析與預測技巧
+- 類別與關鍵字分群：食品/電子關鍵字過濾。
+- 預測模型改為多模型競賽：wma、median3、naive、linear。
+- rolling backtest：以 walk-forward 計算 MAPE，避免只看單點結果。
+
+D. 工程防護技巧
+- URL allowlist + scheme 驗證（網路邊界保護）。
+- 前端 escape/safe URL（輸出邊界保護）。
+- 大檔跳過策略（記憶體保護）。
+- 時區標準化（資料一致性保護）。
+- 參數上限保護（資源耗盡保護）。
+
+==================================================
+[遇到的困難與解法]
+==================================================
+
+1) 困難：Costco 欄位名稱與價格語義可能變動（尤其折扣欄位）
+- 解法：多欄位優先序 + schema drift guard + 原始 payload 落地保存。
+
+2) 困難：資料可能只有少量時間點，預測容易失真
+- 解法：加入多模型與回測，不再固定線性回歸；並增加可觀測性（MAPE）。
+
+3) 困難：報表/儀表板會消費爬回來的外部字串，有注入風險
+- 解法：HTML escape、URL protocol 白名單、連結安全屬性。
+
+4) 困難：補抓時區若不固定，日期會跨天錯位
+- 解法：統一轉 Asia/Taipei 再入庫。
+
+5) 困難：大檔 raw payload 掃描造成效能風險
+- 解法：加檔案大小門檻與 skipped 指標。
+
+==================================================
+[爬蟲開發常見 bug 注意事項（這專案實際踩過）]
+==================================================
+
+- API 欄位漂移：同欄位會換位置或型別（需要 schema guard）。
+- 價格語義混淆：discountPrice 不一定是最終售價（需明確優先序）。
+- URL 安全：不可直接信任商品 URL（需 protocol/domain 驗證）。
+- 時區問題：回填與每日比較必須同一時區基準。
+- 通知重複：未做 cooldown/hash 很容易洗版。
+- 樣本不足：預測必須有 backtest 與樣本數門檻，不可盲信趨勢線。
+
+==================================================
+[本次若重新回想後再修正的項目]
+==================================================
+
+- 已在本次回顧中重新檢查並修正：
+  1. XSS 風險
+  2. 非 Costco URL 抓取風險
+  3. 大檔掃描風險
+  4. 時區不一致
+  5. 參數無上限
+  6. 預測高誤差與缺乏 backtest 可觀測性
+
+- 目前回歸結果：31 tests passed，核心流程可執行。
+
+==================================================
+[追加 self_critique（本輪）]
+==================================================
+
+- 補抓到的缺口 1：商品 URL 雖有 protocol 驗證，但未強制 Costco host，可能落到外部惡意網址。
+  - 修復：`_to_abs_url(..., require_costco_host=True)`，商品連結必須是 Costco 網域，否則回退 category URL。
+- 補抓到的缺口 2：Dashboard 分類下拉先前採 escaped value，特殊字元分類可能比對失敗。
+  - 修復：改為 `document.createElement("option")` 以 DOM API 建立選項，兼顧安全與比對正確性。
+
+- 追加驗證結果：32 tests passed；forecast-backtest 仍為 MAPE 1.89%（< 15%）。

@@ -1,0 +1,313 @@
+{
+  "run_date": "2026-03-19",
+  "drop_events": 0,
+  "new_products": 192,
+  "stock_events": 0,
+  "keyword_alerts": 37,
+  "drops": [],
+  "new_product_rows": [
+    {
+      "sku": "149699",
+      "name": "ANKER A2674 336 GaN 67W 急速充電器 2入組",
+      "brand": "ANKER",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/ANKER-A2674-336-GaN-67W-Charger-2-Pack/p/149699",
+      "first_seen_at": "2026-03-19T04:26:11"
+    },
+    {
+      "sku": "157724",
+      "name": "Acer 無線靜⾳鍵盤滑⿏組 AAK41A",
+      "brand": "Acer",
+      "category": "鍵盤滑鼠、電腦周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Acer-Wireless-Silent-Keyboard-Mouse-Combo-AAK41A/p/157724",
+      "first_seen_at": "2026-03-19T04:26:13"
+    },
+    {
+      "sku": "147654",
+      "name": "Apple 240W USB-C 充電連接線 (2 公尺)",
+      "brand": "Apple",
+      "category": "鍵盤滑鼠、電腦周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-240W-USB-C-Charge-Cable-2-m/p/147654",
+      "first_seen_at": "2026-03-19T04:26:13"
+    },
+    {
+      "sku": "147653",
+      "name": "Apple 60W USB-C 充電連接線 (1 公尺)",
+      "brand": "Apple",
+      "category": "鍵盤滑鼠、電腦周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-60W-USB-C-Charge-Cable-1-m/p/147653",
+      "first_seen_at": "2026-03-19T04:26:13"
+    },
+    {
+      "sku": "149119",
+      "name": "Apple AirPods 4",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-4/p/149119",
+      "first_seen_at": "2026-03-19T04:26:12"
+    },
+    {
+      "sku": "149120",
+      "name": "Apple AirPods 4 主動式降噪款",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-4-With-Active-Noise-Cancellation/p/149120",
+      "first_seen_at": "2026-03-19T04:26:12"
+    },
+    {
+      "sku": "149074-B",
+      "name": "Apple AirPods Max 主動降噪外罩式耳機",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-Max/p/149074-B",
+      "first_seen_at": "2026-03-19T04:26:12"
+    },
+    {
+      "sku": "158000",
+      "name": "Apple AirPods Pro 3",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-Pro-3/p/158000",
+      "first_seen_at": "2026-03-19T04:26:12"
+    },
+    {
+      "sku": "132521",
+      "name": "Apple AirTag 4件裝",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-AirTag-4-Pack/p/132521",
+      "first_seen_at": "2026-03-19T04:26:11"
+    },
+    {
+      "sku": "147655",
+      "name": "Apple EarPods (USB-C)",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-EarPods-USB-C/p/147655",
+      "first_seen_at": "2026-03-19T04:26:12"
+    },
+    {
+      "sku": "147031",
+      "name": "Apple EarPods 具備 Lightning 連接器 (MWTY3FE/A)",
+      "brand": "Apple",
+      "category": "耳機、麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-EarPods-with-Lightning-Connector-MWTY3FEA/p/147031",
+      "first_seen_at": "2026-03-19T04:26:12"
+    },
+    {
+      "sku": "155889",
+      "name": "Apple MagSafe 充電器 1公尺",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-MagSafe-Charger-1-m/p/155889",
+      "first_seen_at": "2026-03-19T04:26:11"
+    },
+    {
+      "sku": "143001",
+      "name": "Apple Pencil (USB-C)",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-USB-C/p/143001",
+      "first_seen_at": "2026-03-19T04:26:11"
+    },
+    {
+      "sku": "151681",
+      "name": "Apple Pencil (第 1 代)",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-1st-Generation/p/151681",
+      "first_seen_at": "2026-03-19T04:26:11"
+    },
+    {
+      "sku": "150078",
+      "name": "Apple Pencil Pro",
+      "brand": "Apple",
+      "category": "手機、平板周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-Pro/p/150078",
+      "first_seen_at": "2026-03-19T04:26:11"
+    },
+    {
+      "sku": "151684",
+      "name": "Apple 含數字鍵盤的 Magic Keyboard - 繁體中文 (倉頡及注音)",
+      "brand": "Apple",
+      "category": "鍵盤滑鼠、電腦周邊",
+      "product_url": "https://www.costco.com.tw/Apple/Apple-Magic-Keyboard-with-Numeric-Keypad-Traditional-Chinese-Cangjie-Zhuyin/p/151684",
+      "first_seen_at": "2026-03-19T04:26:13"
+    },
+    {
+      "sku": "149558",
+      "name": "Apple 巧控板 (USB‑C) 白色多點觸控表面",
+      "brand": "Apple",
+      "category": "鍵盤滑鼠、電腦周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-Magic-Trackpad-USBC-White-Multi-Touch-Surface/p/149558",
+      "first_seen_at": "2026-03-19T04:26:13"
+    },
+    {
+      "sku": "149559",
+      "name": "Apple 巧控板 (USB‑C) 黑色多點觸控表面",
+      "brand": "Apple",
+      "category": "鍵盤滑鼠、電腦周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-Magic-Trackpad-USBC-Black-Multi-Touch-Surface/p/149559",
+      "first_seen_at": "2026-03-19T04:26:13"
+    },
+    {
+      "sku": "149555",
+      "name": "Apple 巧控滑鼠 (USB‑C) 白色多點觸控表面",
+      "brand": "Apple",
+      "category": "鍵盤滑鼠、電腦周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-Magic-Mouse-USBC-White-Multi-Touch-Surface/p/149555",
+      "first_seen_at": "2026-03-19T04:26:13"
+    },
+    {
+      "sku": "149556",
+      "name": "Apple 巧控滑鼠 (USB‑C) 黑色多點觸控表面",
+      "brand": "Apple",
+      "category": "鍵盤滑鼠、電腦周邊",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Laptops-Computers/Keyboards-Mice-Computer-Accessories/Apple-Magic-Mouse-USBC-Black-Multi-Touch-Surface/p/149556",
+      "first_seen_at": "2026-03-19T04:26:13"
+    }
+  ],
+  "stock_event_rows": [],
+  "keyword_alert_rows": [
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "149074-B",
+      "name": "Apple AirPods Max 主動降噪外罩式耳機",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Apple-AirPods-Max/p/149074-B"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "150074-B",
+      "name": "Beats Solo Buds 真無線藍牙入耳式耳機",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Beats-Solo-Buds-True-Wireless-Earbuds/p/150074-B"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "141242-B",
+      "name": "Beats Studio Buds + 真無線降噪耳塞式耳機",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Beats-Studio-Buds-True-Wireless-Noise-Cancelling-Earbuds/p/141242-B"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "141447-B",
+      "name": "Beats Studio Pro 無線頭戴式耳機",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Beats-Studio-Pro-Wireless-Headphones/p/141447-B"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "153867",
+      "name": "JLab Jbuds Lux ANC 降噪耳罩式藍牙耳機",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/JLab-Jbuds-Lux-ANC-Noise-Cancelling-Bluetooth-Headphones/p/153867"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "156907",
+      "name": "Jabra Evolve 10 頭戴式 USB 有線耳機麥克風",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Jabra-Evolve-10-Wired-Headset-with-Noise-Cancelling-Microphone/p/156907"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "155044",
+      "name": "MAGEASY Odyssey 抗衝擊磁扣耳機殼 AirPods Pro 1 & 2",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Odyssey-Magnetic-Closure-AirPods-Protective-Case-for-AirPods-Pro-1-2/p/155044"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "157602",
+      "name": "MAGEASY Roam 城市漫遊耳機保護殼 AirPods Pro 3",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Roam-Case-for-AirPods-Pro-3/p/157602"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "155040",
+      "name": "MAGEASY Skin 耳機保護殼 AirPods 4",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Skin-AirPods-Case-for-AirPods-4/p/155040"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "155041",
+      "name": "MAGEASY Skin 耳機保護殼 AirPods Pro 1 & 2",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Skin-AirPods-Case-for-AirPods-Pro-1-2/p/155041"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "157601",
+      "name": "MAGEASY Skin 耳機保護殼 AirPods Pro 3",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/MAGEASY-Skin-AirPods-Case-for-AirPods-Pro-3/p/157601"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "153489",
+      "name": "Philips Hi-fi 頭戴式藍牙耳機 TAH5209BK",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Philips-Hi-fi-Over-ear-Wireless-Bluetooth-Headphones-TAH5209BK/p/153489"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "153400",
+      "name": "Philips 真無線藍牙入耳式耳機 TAT1108",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Philips-Wireless-Bluetooth-Earbuds-TAT1108/p/153400"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "153401",
+      "name": "Philips 開放式藍牙耳機 TAA6709",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Philips-Wireless-Bluetooth-Open-Ear-Headphones-TAA6709/p/153401"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "150874",
+      "name": "SHOKZ OpenSwim Pro S710 水陸兩用專業藍牙運動耳機 頁岩灰",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/SHOKZ-OpenSwim-Pro-S710-Waterproof-and-Land-Compatible-Bluetooth-Sport-Headphones-Grey/p/150874"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "155490",
+      "name": "iClever BTH21 炫光無線兒童耳機",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/iClever-BTH21-RGB-Light-Wireless-Headphones-for-Kids/p/155490"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "159399",
+      "name": "飛利浦 觸控螢幕真無線藍芽耳機 TAT2630 - 黑/銀",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Philips-Touchscreen-True-Wireless-Bluetooth-Earphones-TAT2630/p/159399"
+    },
+    {
+      "keyword": "耳機",
+      "kind": "new_product",
+      "sku": "159435",
+      "name": "飛利浦 觸控螢幕真無線藍芽耳機 TAT6000",
+      "product_url": "https://www.costco.com.tw/Digital-Mobile/Wearables-Audio/Headphones-Audio-Devices/Philips-Touchscreen-True-Wireless-Bluetooth-Earphones-TAT6000/p/159435"
+    },
+    {
+      "keyword": "咖啡",
+      "kind": "new_product",
+      "sku": "431281",
+      "name": "Art Is Coffee 托利馬精選咖啡豆",
+      "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Art-Is-Coffee-Tolima-Coffee-Bean-907-g/p/431281"
+    },
+    {
+      "keyword": "咖啡",
+      "kind": "new_product",
+      "sku": "330716",
+      "name": "Jose's 香草味咖啡豆 1.36公斤",
+      "product_url": "https://www.costco.com.tw/Food-Dining/Drinks/Coffee/Joses-Vanilla-Nut-Whole-Bean-Coffee-136-kg/p/330716"
+    }
+  ]
+}

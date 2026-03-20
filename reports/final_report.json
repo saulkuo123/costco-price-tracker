@@ -1,0 +1,72 @@
+{
+  "run_date": "2026-03-19",
+  "summary": {
+    "price_changes": 0,
+    "new_products": 120,
+    "included_changes": 0,
+    "included_new_products": 10
+  },
+  "price_changes": [],
+  "new_products": [
+    {
+      "sku": "158373",
+      "name": "2M2 兒童成長升降桌",
+      "url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/2M2-Kids-Adjustable-Desk/p/158373",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "158537",
+      "name": "2M2 兒童成長升降椅 粉",
+      "url": "https://www.costco.com.tw/c/2M2-Kids-Adjustable-Chair-Pink/p/158537",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "158376",
+      "name": "2M2 兒童成長升降椅 藍",
+      "url": "https://www.costco.com.tw/c/2M2-Kids-Adjustable-Chair-Blue/p/158376",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "149699",
+      "name": "ANKER A2674 336 GaN 67W 急速充電器 2入組",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/ANKER-A2674-336-GaN-67W-Charger-2-Pack/p/149699",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "588286",
+      "name": "ASC 冷藏蛤蠣 800公克",
+      "url": "https://www.costco.com.tw/Warehouse-Only/Food-Beverages/Chilled/ASC-Chilled-Hard-Clams-800-g/p/588286",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "151428",
+      "name": "Anda Seat 皮革電競椅 黑",
+      "url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Anda-Seat-Leather-Gaming-Chair-Black/p/151428",
+      "first_seen_at": "2026-03-19T04:41:35"
+    },
+    {
+      "sku": "132521",
+      "name": "Apple AirTag 4件裝",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-AirTag-4-Pack/p/132521",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "155889",
+      "name": "Apple MagSafe 充電器 1公尺",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-MagSafe-Charger-1-m/p/155889",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "143001",
+      "name": "Apple Pencil (USB-C)",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-USB-C/p/143001",
+      "first_seen_at": "2026-03-19T04:41:34"
+    },
+    {
+      "sku": "151681",
+      "name": "Apple Pencil (第 1 代)",
+      "url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-1st-Generation/p/151681",
+      "first_seen_at": "2026-03-19T04:41:34"
+    }
+  ]
+}

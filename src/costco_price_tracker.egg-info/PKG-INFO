@@ -1,0 +1,124 @@
+Metadata-Version: 2.4
+Name: costco-price-tracker
+Version: 0.1.0
+Summary: MVP Costco public product crawler with SQLite/CSV export, price diffing, and notifications.
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: requests>=2.32.0
+Requires-Dist: beautifulsoup4>=4.12.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.2.0; extra == "dev"
+
+# Costco Price Tracker (MVP)
+
+可放履歷的 Costco 公開商品爬蟲專案，先驗證可行性：
+
+- 只抓公開商品頁（category/listing URL）
+- 儲存到 SQLite
+- 匯出 CSV
+- 查詢商品最新價格
+- 每日排程比對昨天/今天價格
+- 價格變動或新品上架時通知（Discord / Telegram / Email）
+
+## 資料欄位
+
+- 商品名稱 `name`
+- 商品編號 / SKU `sku`
+- 價格 `price`
+- 分類 `category`
+- 商品 URL `product_url`
+- 圖片 URL `image_url`
+- 抓取時間 `crawled_at`
+
+## 快速開始
+
+```bash
+cd /Users/guoyaoshuo/Desktop/codex/costco-price-tracker
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env
+```
+
+## 指令
+
+### 1) 抓某分類商品
+
+```bash
+costco-tracker --db data/costco.db crawl \
+  --category-url "https://www.costco.com/snacks.html" \
+  --category-name "Snacks" \
+  --max-pages 2
+```
+
+### 2) 查某商品最新價格
+
+```bash
+costco-tracker --db data/costco.db latest --sku 1777766
+# 或
+costco-tracker --db data/costco.db latest --url "https://www.costco.com/abc-snack-1777766.html"
+```
+
+### 3) 匯出資料
+
+```bash
+costco-tracker --db data/costco.db export --csv exports/latest_prices.csv
+```
+
+### 4) 比對昨天與今天價格
+
+```bash
+costco-tracker --db data/costco.db compare
+```
+
+### 5) 比對並通知
+
+```bash
+costco-tracker --db data/costco.db compare --notify
+```
+
+### 6) 每天自動抓一次 + 比價通知
+
+```bash
+costco-tracker --db data/costco.db schedule \
+  --category-url "https://www.costco.com/snacks.html" \
+  --category-url "https://www.costco.com/beverages.html" \
+  --category-name "Snacks" \
+  --category-name "Beverages" \
+  --time 09:00
+```
+
+## 通知設定（`.env`）
+
+至少設定一種即可：
+
+```env
+# Discord
+DISCORD_WEBHOOK_URL=
+
+# Telegram
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+
+# Email
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_USE_TLS=1
+EMAIL_FROM=
+EMAIL_TO=
+```
+
+## 測試
+
+```bash
+pytest -q
+```
+
+## 注意事項
+
+- 請遵守 Costco 網站使用條款與 robots 規範。
+- 本專案為 MVP，Costco 前端結構若改版需調整 selector。
+- 建議先用少量頁數、低頻率抓取。
+

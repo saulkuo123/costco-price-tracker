@@ -1,0 +1,125 @@
+{
+  "targets": [
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3AWH0810",
+      "category_name": "賣場-冷藏",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A90201",
+      "category_name": "餅乾、洋芋片",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A90804",
+      "category_name": "冷凍調理",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A90801",
+      "category_name": "冷凍海鮮、肉品",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A10402",
+      "category_name": "手機、平板周邊",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "electronics"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A50602",
+      "category_name": "電腦桌椅",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "electronics"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A10203",
+      "category_name": "耳機、麥克風",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "electronics"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3AWH1802",
+      "category_name": "賣場-生活家電",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "electronics"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A90206",
+      "category_name": "咖啡",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A90601",
+      "category_name": "米、麵",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A90208",
+      "category_name": "飲料、果汁",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    }
+  ]
+}

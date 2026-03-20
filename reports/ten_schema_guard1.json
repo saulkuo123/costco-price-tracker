@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-03-19T05:04:37",
+  "raw_path": "raw/backfill_custom",
+  "baseline_path": "config/ten_schema_baseline.json",
+  "field_count_current": 13,
+  "field_count_baseline": 0,
+  "new_paths": [
+    "product.categories",
+    "product.categories[]",
+    "product.categories[].name",
+    "product.code",
+    "product.driftFieldX",
+    "product.driftFieldX.a",
+    "product.name",
+    "product.price",
+    "product.price.currencyIso",
+    "product.price.value",
+    "product.stock",
+    "product.stock.stockLevelStatus",
+    "product.url"
+  ],
+  "missing_paths": [],
+  "status": "WARN",
+  "scanned_files": 1,
+  "product_samples": 1,
+  "baseline_updated": true
+}

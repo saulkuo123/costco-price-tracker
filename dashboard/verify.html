@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Costco TW Tracker Dashboard</title>
+  <style>
+    :root {
+      --bg: #f4f7f9;
+      --card: #ffffff;
+      --ink: #13293d;
+      --sub: #54728c;
+      --accent: #005dab;
+      --good: #1b8f5a;
+      --bad: #c53d3d;
+    }
+    body {
+      margin: 0;
+      font-family: "Noto Sans TC", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top left, #dbeaff, transparent 40%), var(--bg);
+      color: var(--ink);
+    }
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    h1 {
+      margin: 0 0 12px 0;
+    }
+    .muted {
+      color: var(--sub);
+      margin-bottom: 16px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 4px 14px rgba(6, 33, 57, 0.08);
+    }
+    .kpi {
+      grid-column: span 3;
+    }
+    .half {
+      grid-column: span 6;
+    }
+    .full {
+      grid-column: span 12;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      border-bottom: 1px solid #e8eef4;
+      text-align: left;
+      padding: 6px 4px;
+    }
+    th {
+      color: var(--sub);
+      font-weight: 600;
+    }
+    .neg {
+      color: var(--good);
+      font-weight: 600;
+    }
+    .warn {
+      color: var(--bad);
+      font-weight: 600;
+    }
+    @media (max-width: 900px) {
+      .kpi, .half, .full {
+        grid-column: span 12;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Costco Taiwan Price Tracker Dashboard</h1>
+    <div class="muted">Auto-generated local dashboard from SQLite</div>
+    <div class="grid">
+      <div class="card kpi"><h3>Total Products</h3><div id="kpi-total"></div></div>
+      <div class="card kpi"><h3>Null Price Ratio</h3><div id="kpi-null"></div></div>
+      <div class="card kpi"><h3>Unavailable Products</h3><div id="kpi-unavailable"></div></div>
+      <div class="card kpi"><h3>Quality Status</h3><div id="kpi-quality"></div></div>
+
+      <div class="card half">
+        <h3>Food Index (Daily Avg)</h3>
+        <table id="tbl-food"></table>
+      </div>
+      <div class="card half">
+        <h3>Electronics Index (Daily Avg)</h3>
+        <table id="tbl-elec"></table>
+      </div>
+
+      <div class="card half">
+        <h3>Top Price Drops</h3>
+        <table id="tbl-drops"></table>
+      </div>
+      <div class="card half">
+        <h3>Stock Events (7d)</h3>
+        <table id="tbl-stock"></table>
+      </div>
+
+      <div class="card full">
+        <h3>Brand Dashboard</h3>
+        <table id="tbl-brands"></table>
+      </div>
+    </div>
+  </div>
+  <script>
+    const data = {"drops": [], "new_products": [{"sku": "132521", "name": "Apple AirTag 4件裝", "brand": "Apple", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-AirTag-4-Pack/p/132521", "first_seen_at": "2026-03-19T04:36:06", "first_price": 2599.0, "latest_price": 2599.0, "min_price": 2599.0, "max_price": 2599.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "155889", "name": "Apple MagSafe 充電器 1公尺", "brand": "Apple", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-MagSafe-Charger-1-m/p/155889", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1149.0, "latest_price": 1149.0, "min_price": 1149.0, "max_price": 1149.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "155535", "name": "PQI Qi2 3合1 摺疊磁吸無線充電座", "brand": "PQI", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/PQI-Qi2-3-in-1-Folding-Magnetic-Wireless-Charging-Stand/p/155535", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1199.0, "latest_price": 1199.0, "min_price": 1199.0, "max_price": 1199.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "150426", "name": "圖拉斯 MiniMag 5000mAh 超薄MagSafe磁吸行動電源 MS19", "brand": "圖拉斯", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/TORRAS-MiniMag-5000mAh-Ultimate-Slim-Wireless-Power-Bank-MS19/p/150426", "first_seen_at": "2026-03-19T04:36:06", "first_price": 845.0, "latest_price": 845.0, "min_price": 845.0, "max_price": 845.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "151025", "name": "Belkin BoostCharge Pro 10K自帶線行動電源 2入", "brand": "Belkin", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/BoostCharge-Power-Bank-10K-with-Integrated-Cable-2-Pack/p/151025", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1269.0, "latest_price": 1269.0, "min_price": 1269.0, "max_price": 1269.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "144264", "name": "Belkin 行動電源 2入組合包", "brand": "Belkin", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Belkin-Power-Bank-2-Pack/p/144264", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1559.0, "latest_price": 1559.0, "min_price": 1559.0, "max_price": 1559.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "157017", "name": "綠聯 Type-C 對 Type-C PD 100W 5A 快充傳輸線 金屬殼編織線 深空灰 (1.5公尺) 3件組", "brand": "綠聯", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/UGREEN-USB-C-to-USB-C-20-Cable-100W-Alu-Case-with-Braid-Space-Gray-15-m-3-Pack-Set/p/157017", "first_seen_at": "2026-03-19T04:36:06", "first_price": 799.0, "latest_price": 799.0, "min_price": 799.0, "max_price": 799.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "153853", "name": "Soodatek 25W 雙孔USB高速充電器 3入", "brand": "Soodatek", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Soodatek-25W-Dual-Port-USB-Fast-Charger-X-3-Pack/p/153853", "first_seen_at": "2026-03-19T04:36:06", "first_price": 599.0, "latest_price": 599.0, "min_price": 599.0, "max_price": 599.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "148174", "name": "Looploop 磁吸式傳輸充電線 3入組", "brand": "Looploop", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Looploop-Magnetic-Cable-3-Pack/p/148174", "first_seen_at": "2026-03-19T04:36:06", "first_price": 779.0, "latest_price": 779.0, "min_price": 779.0, "max_price": 779.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "157592", "name": "Looploop Tag 超薄 全球定位防丟卡 2入組 AT-20C", "brand": "Looploop", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Looploop-Tag-Ultra-Thin-Item-Finder-2-Pack-Set-AT-20C/p/157592", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1099.0, "latest_price": 1099.0, "min_price": 1099.0, "max_price": 1099.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "150078", "name": "Apple Pencil Pro", "brand": "Apple", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-Pro/p/150078", "first_seen_at": "2026-03-19T04:36:06", "first_price": 4185.0, "latest_price": 4185.0, "min_price": 4185.0, "max_price": 4185.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "149699", "name": "ANKER A2674 336 GaN 67W 急速充電器 2入組", "brand": "ANKER", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/ANKER-A2674-336-GaN-67W-Charger-2-Pack/p/149699", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1369.0, "latest_price": 1369.0, "min_price": 1369.0, "max_price": 1369.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "158597", "name": "犀牛盾 iPhone 17系列 Clear (MagSafe兼容) 抗黃化透明防摔手機殼 + 9H 抗藍光鋼化玻璃保護貼", "brand": "犀牛盾", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/RHINOSHIELD-iPhone-17-series-Clear-MagSafe-compatible-Anti-Yellowing-Transparent-Protective-Case-9H-Blue-Light-Shield-Tempered-Glass-Screen-Protector/p/158597", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1539.0, "latest_price": 1539.0, "min_price": 1539.0, "max_price": 1539.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "147738", "name": "Looploop Tag 物品尋找器 AT-10 含配件四入組", "brand": "Looploop", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Looploop-Tag-AT-10-Item-Finders-With-Accessories-4-pack/p/147738", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1499.0, "latest_price": 1499.0, "min_price": 1499.0, "max_price": 1499.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "143001", "name": "Apple Pencil (USB-C)", "brand": "Apple", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-USB-C/p/143001", "first_seen_at": "2026-03-19T04:36:06", "first_price": 2619.0, "latest_price": 2619.0, "min_price": 2619.0, "max_price": 2619.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "139339", "name": "PQI 35W 雙孔氮化鎵 PD/QC3.0 快速充電器 附二合一 USB-C to USB-C/Lightning 雙頭充電線 120公分", "brand": "PQI", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/PQI-35W-Dual-Port-GaN-PDQC30-Fast-Charger-with-2-in-1-USB-C-to-USB-C-and-Lightning-Cable-120-cm/p/139339", "first_seen_at": "2026-03-19T04:36:06", "first_price": 959.0, "latest_price": 959.0, "min_price": 959.0, "max_price": 959.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "158596", "name": "犀牛盾 iPhone 17系列 SolidX (MagSafe兼容) 強化吸震緩衝防摔手機殼 + 9H 抗藍光鋼化玻璃保護貼", "brand": "犀牛盾", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/RHINOSHIELD-iPhone-17-series-SolidX-MagSafe-compatible-Reinforced-Shock-Absorbing-Phone-Case-9H-Blue-Light-Shield-Tempered-Glass-Screen-Protector/p/158596", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1429.0, "latest_price": 1429.0, "min_price": 1429.0, "max_price": 1429.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "153852", "name": "Razestore Magsafe 磁吸式真空吸附手機架 VM-20", "brand": "Razestore", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Razestore-Magsafe-Suction-Mount-VM-20/p/153852", "first_seen_at": "2026-03-19T04:36:06", "first_price": 759.0, "latest_price": 759.0, "min_price": 759.0, "max_price": 759.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "157019", "name": "綠聯 Right Angle USB-A 對 Type-C 快充傳輸線 金屬編織L型 / 電競專用版 深空灰 (1公尺) 3件組", "brand": "綠聯", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/UGREEN-Right-Angle-USB-A-to-USB-C-Cable-Space-Gray-1-m-3-Pack-Set/p/157019", "first_seen_at": "2026-03-19T04:36:06", "first_price": 439.0, "latest_price": 439.0, "min_price": 439.0, "max_price": 439.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "152574", "name": "MAGEASY Facet 全方位支架透明背蓋保護套 iPad mini 7 2024 / A17 Pro / iPad mini 6 2021", "brand": "MAGEASY", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/MAGEASY-Facet-for-iPad-mini-7-inch-2024-A17-Pro-iPad-mini-6-inch-2021/p/152574", "first_seen_at": "2026-03-19T04:36:06", "first_price": 999.0, "latest_price": 999.0, "min_price": 999.0, "max_price": 999.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "128133", "name": "Soodatek MFi 認證充電傳輸線三入組", "brand": "Soodatek", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Soodatek-MFi-certified-Aluminum-Alloy-Weaved-Lightning-Cable-3-Piece/p/128133", "first_seen_at": "2026-03-19T04:36:06", "first_price": 729.0, "latest_price": 729.0, "min_price": 729.0, "max_price": 729.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "156967-B", "name": "Riivan 45W GaN 氮化鎵迷你電源供應器2入組", "brand": "Riivan", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Riivan-45W-GaN-Mini-Wall-Charger-2-Pack/p/156967-B", "first_seen_at": "2026-03-19T04:36:06", "first_price": 779.0, "latest_price": 779.0, "min_price": 779.0, "max_price": 779.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "151681", "name": "Apple Pencil (第 1 代)", "brand": "Apple", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/Apple-Pencil-1st-Generation/p/151681", "first_seen_at": "2026-03-19T04:36:06", "first_price": 3149.0, "latest_price": 3149.0, "min_price": 3149.0, "max_price": 3149.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "147800", "name": "MAGEASY 2-in-1 Utility Strap 二合一掛繩 / 掛繩片組 20公釐", "brand": "MAGEASY", "category": "手機、平板周邊", "product_url": "https://www.costco.com.tw/Digital-Mobile/Mobile-Tablets/Mobile-Tablets-Accessories/MAGEASY-2-in-1-Strap-with-Strap-Card-20-mm/p/147800", "first_seen_at": "2026-03-19T04:36:06", "first_price": 725.0, "latest_price": 725.0, "min_price": 725.0, "max_price": 725.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1861988", "name": "DPS Insight 電競椅 深藍黑", "brand": "DPS", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-Insight-Gaming-Chair-Dark-Blue-Black/p/1861988", "first_seen_at": "2026-03-19T04:36:06", "first_price": 900.0, "latest_price": 900.0, "min_price": 900.0, "max_price": 900.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1518239", "name": "True Innovations 3D Insight電競椅含可調式頭枕", "brand": "True", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-3D-Insight-Gaming-Chair-with-Adjustable-Headrest/p/1518239", "first_seen_at": "2026-03-19T04:36:06", "first_price": 900.0, "latest_price": 900.0, "min_price": 900.0, "max_price": 900.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "155095", "name": "Sidiz Ringo 幼童學習椅 米色", "brand": "Sidiz", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Sidiz-Ringo-Kids-Chair-Beige/p/155095", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1000.0, "latest_price": 1000.0, "min_price": 1000.0, "max_price": 1000.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "155094", "name": "Sidiz Ringo 幼童學習椅 綠色", "brand": "Sidiz", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/Sidiz-Ringo-Kids-Chair-Green/p/155094", "first_seen_at": "2026-03-19T04:36:06", "first_price": 1000.0, "latest_price": 1000.0, "min_price": 1000.0, "max_price": 1000.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "1861987", "name": "DPS Insight 電競椅 黑紅", "brand": "DPS", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/True-Innovations-Insight-Gaming-Chair-Black-Red/p/1861987", "first_seen_at": "2026-03-19T04:36:06", "first_price": 900.0, "latest_price": 900.0, "min_price": 900.0, "max_price": 900.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}, {"sku": "158373", "name": "2M2 兒童成長升降桌", "brand": "2M2", "category": "電腦桌椅", "product_url": "https://www.costco.com.tw/Furniture-Kitchen/Furniture/Computer-Desk-Chair-Sets/2M2-Kids-Adjustable-Desk/p/158373", "first_seen_at": "2026-03-19T04:36:06", "first_price": 2000.0, "latest_price": 2000.0, "min_price": 2000.0, "max_price": 2000.0, "price_delta": 0.0, "price_delta_pct": 0.0, "points": 1}], "stock_events": [], "food_index": [{"date": "2026-03-19", "avg_price": 804.125, "min_price": 40.0, "max_price": 4499.0, "count": 72, "segment": "food"}], "electronics_index": [{"date": "2026-03-19", "avg_price": 3115.0555555555557, "min_price": 349.0, "max_price": 24499.0, "count": 72, "segment": "electronics"}], "brands": [{"brand": "科克蘭", "product_count": 37, "avg_price": 1334.0588235294117, "min_price": 279.0, "max_price": 4499.0, "changed_skus_7d": 0}, {"brand": "Apple", "product_count": 11, "avg_price": 4374.272727272727, "min_price": 539.0, "max_price": 16899.0, "changed_skus_7d": 0}, {"brand": "MAGEASY", "product_count": 7, "avg_price": 567.0, "min_price": 349.0, "max_price": 999.0, "changed_skus_7d": 0}, {"brand": "Brita", "product_count": 5, "avg_price": null, "min_price": null, "max_price": null, "changed_skus_7d": 0}, {"brand": "True", "product_count": 5, "avg_price": 2889.2, "min_price": 900.0, "max_price": 4299.0, "changed_skus_7d": 0}, {"brand": "紅龍", "product_count": 5, "avg_price": 1189.0, "min_price": 439.0, "max_price": 2199.0, "changed_skus_7d": 0}, {"brand": "Backbone", "product_count": 4, "avg_price": 5374.0, "min_price": 3399.0, "max_price": 7499.0, "changed_skus_7d": 0}, {"brand": "戴森", "product_count": 4, "avg_price": null, "min_price": null, "max_price": null, "changed_skus_7d": 0}, {"brand": "2M2", "product_count": 3, "avg_price": 2732.6666666666665, "min_price": 2000.0, "max_price": 3099.0, "changed_skus_7d": 0}, {"brand": "Beats", "product_count": 3, "avg_price": 5545.666666666667, "min_price": 2439.0, "max_price": 9399.0, "changed_skus_7d": 0}, {"brand": "DPS", "product_count": 3, "avg_price": 2063.0, "min_price": 900.0, "max_price": 4389.0, "changed_skus_7d": 0}, {"brand": "Looploop", "product_count": 3, "avg_price": 1125.6666666666667, "min_price": 779.0, "max_price": 1499.0, "changed_skus_7d": 0}, {"brand": "Philips", "product_count": 3, "avg_price": 2182.3333333333335, "min_price": 1559.0, "max_price": 2699.0, "changed_skus_7d": 0}, {"brand": "Sidiz", "product_count": 3, "avg_price": 3499.6666666666665, "min_price": 1000.0, "max_price": 8499.0, "changed_skus_7d": 0}, {"brand": "台達電子", "product_count": 3, "avg_price": null, "min_price": null, "max_price": null, "changed_skus_7d": 0}, {"brand": "大成", "product_count": 3, "avg_price": 1472.3333333333333, "min_price": 559.0, "max_price": 2679.0, "changed_skus_7d": 0}, {"brand": "義美", "product_count": 3, "avg_price": 249.33333333333334, "min_price": 54.0, "max_price": 355.0, "changed_skus_7d": 0}, {"brand": "飛利浦", "product_count": 3, "avg_price": 2449.0, "min_price": 1449.0, "max_price": 2999.0, "changed_skus_7d": 0}, {"brand": "Belkin", "product_count": 2, "avg_price": 1414.0, "min_price": 1269.0, "max_price": 1559.0, "changed_skus_7d": 0}, {"brand": "Crown", "product_count": 2, "avg_price": 67.0, "min_price": 60.0, "max_price": 74.0, "changed_skus_7d": 0}], "quality": {"generated_at": "2026-03-19T04:37:15", "total_products": 192, "latest_null_price": 48, "latest_null_price_ratio": 0.25, "missing_category": 0, "duplicate_url_groups": 0, "stale_products": 0, "unavailable_products": 0, "status": "WARN"}};
+
+    const q = (id) => document.getElementById(id);
+    const fmt = (n) => n == null ? "N/A" : Number(n).toFixed(2);
+
+    q("kpi-total").textContent = data.quality.total_products;
+    q("kpi-null").textContent = (data.quality.latest_null_price_ratio * 100).toFixed(1) + "%";
+    q("kpi-unavailable").textContent = data.quality.unavailable_products;
+    q("kpi-quality").innerHTML = data.quality.status === "OK"
+      ? '<span class="neg">OK</span>'
+      : '<span class="warn">WARN</span>';
+
+    function renderTable(elId, headers, rows) {
+      const el = q(elId);
+      const head = "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
+      const body = rows.map(r => "<tr>" + r.map(c => `<td>${c}</td>`).join("") + "</tr>").join("");
+      el.innerHTML = head + body;
+    }
+
+    renderTable("tbl-food", ["Date", "Avg", "Count"], data.food_index.slice(-10).map(r => [r.date, fmt(r.avg_price), r.count]));
+    renderTable("tbl-elec", ["Date", "Avg", "Count"], data.electronics_index.slice(-10).map(r => [r.date, fmt(r.avg_price), r.count]));
+    renderTable("tbl-drops", ["Name", "Drop %", "Old", "New"], data.drops.slice(0, 10).map(r => [r.name, `-${r.drop_pct.toFixed(1)}%`, fmt(r.old_price), fmt(r.new_price)]));
+    renderTable("tbl-stock", ["Time", "Type", "Name"], data.stock_events.slice(0, 10).map(r => [r.crawled_at, r.event_type, r.name]));
+    renderTable("tbl-brands", ["Brand", "Products", "Avg Price", "Changed 7d"], data.brands.slice(0, 20).map(r => [r.brand, r.product_count, fmt(r.avg_price), r.changed_skus_7d]));
+  </script>
+</body>
+</html>

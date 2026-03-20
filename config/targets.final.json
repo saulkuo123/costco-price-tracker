@@ -1,0 +1,59 @@
+{
+  "targets": [
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3AWH0810",
+      "category_name": "賣場-冷藏",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A90201",
+      "category_name": "餅乾、洋芋片",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A10402",
+      "category_name": "手機、平板周邊",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "electronics"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A50602",
+      "category_name": "電腦桌椅",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "electronics"
+      ]
+    },
+    {
+      "category_url": "https://www.costco.com.tw/search?q=%3Arelevance%3Acategory%3A90804",
+      "category_name": "冷凍調理",
+      "max_pages": 2,
+      "delay_seconds": 1.0,
+      "sort_key": "relevance",
+      "enabled": true,
+      "tags": [
+        "food"
+      ]
+    }
+  ]
+}

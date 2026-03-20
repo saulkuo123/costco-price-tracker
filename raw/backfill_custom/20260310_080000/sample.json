@@ -1,0 +1,1 @@
+{"fetched_at": "2026-03-10T08:00:00", "params": {"query": ":relevance:category:90206"}, "payload": {"products": [{"name": "Backfill 咖啡豆 1公斤", "code": "BF1001", "url": "/p/BF1001", "price": {"value": 699, "currencyIso": "TWD"}, "categories": [{"name": "咖啡"}], "stock": {"stockLevelStatus": "inStock"}, "driftFieldX": {"a": 1}}]}}
