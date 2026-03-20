@@ -1,0 +1,29 @@
+# macOS
+.DS_Store
+
+# Python cache/build
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Local runtime artifacts
+data/*.db
+raw/
+reports/
+exports/
+
+# Generated dashboards
+/dashboard/*.html
+
+# IDE
+.vscode/
+.idea/
