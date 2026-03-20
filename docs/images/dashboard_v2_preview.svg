@@ -1,0 +1,95 @@
+<svg width="1280" height="720" viewBox="0 0 1280 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="720" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#EAF6FF"/>
+      <stop offset="0.55" stop-color="#F8F7F1"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <filter id="shadow" x="0" y="0" width="1400" height="820" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#0E2F38" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="720" fill="url(#bg)"/>
+  <text x="48" y="58" font-size="34" font-family="Arial, sans-serif" fill="#1F2B2D" font-weight="700">Costco Taiwan Dashboard V2</text>
+  <text x="48" y="88" font-size="17" font-family="Arial, sans-serif" fill="#66797D">Interactive search, segment filters, and food/electronics trend line</text>
+
+  <g filter="url(#shadow)">
+    <rect x="48" y="118" width="280" height="108" rx="14" fill="#FFFFFF"/>
+    <rect x="344" y="118" width="280" height="108" rx="14" fill="#FFFFFF"/>
+    <rect x="640" y="118" width="280" height="108" rx="14" fill="#FFFFFF"/>
+    <rect x="936" y="118" width="296" height="108" rx="14" fill="#FFFFFF"/>
+  </g>
+
+  <text x="72" y="152" font-size="16" font-family="Arial, sans-serif" fill="#6A7C80">Total Products</text>
+  <text x="72" y="198" font-size="40" font-family="Arial, sans-serif" fill="#173137" font-weight="700">97</text>
+
+  <text x="368" y="152" font-size="16" font-family="Arial, sans-serif" fill="#6A7C80">Null Price Ratio</text>
+  <text x="368" y="198" font-size="40" font-family="Arial, sans-serif" fill="#173137" font-weight="700">24.7%</text>
+
+  <text x="664" y="152" font-size="16" font-family="Arial, sans-serif" fill="#6A7C80">Unavailable</text>
+  <text x="664" y="198" font-size="40" font-family="Arial, sans-serif" fill="#173137" font-weight="700">0</text>
+
+  <text x="960" y="152" font-size="16" font-family="Arial, sans-serif" fill="#6A7C80">Quality Status</text>
+  <rect x="960" y="166" width="98" height="34" rx="17" fill="#FFF4E8"/>
+  <text x="990" y="189" font-size="18" font-family="Arial, sans-serif" fill="#B76500" font-weight="700">WARN</text>
+
+  <rect x="48" y="246" width="760" height="430" rx="16" fill="#FFFFFF" filter="url(#shadow)"/>
+  <rect x="828" y="246" width="404" height="430" rx="16" fill="#FFFFFF" filter="url(#shadow)"/>
+
+  <rect x="72" y="272" width="270" height="42" rx="10" fill="#F8FAFB" stroke="#D9E3E5"/>
+  <text x="88" y="299" font-size="14" font-family="Arial, sans-serif" fill="#708286">Search by SKU / name / brand</text>
+
+  <rect x="358" y="272" width="150" height="42" rx="10" fill="#F8FAFB" stroke="#D9E3E5"/>
+  <text x="398" y="299" font-size="14" font-family="Arial, sans-serif" fill="#485B61">Segment</text>
+
+  <rect x="524" y="272" width="260" height="42" rx="10" fill="#F8FAFB" stroke="#D9E3E5"/>
+  <text x="604" y="299" font-size="14" font-family="Arial, sans-serif" fill="#485B61">Category</text>
+
+  <rect x="72" y="328" width="712" height="326" rx="10" fill="#FCFDFD" stroke="#E5ECEE"/>
+  <rect x="72" y="328" width="712" height="38" rx="10" fill="#F6FAFA"/>
+  <text x="88" y="352" font-size="13" font-family="Arial, sans-serif" fill="#51656B">SKU</text>
+  <text x="190" y="352" font-size="13" font-family="Arial, sans-serif" fill="#51656B">Name</text>
+  <text x="470" y="352" font-size="13" font-family="Arial, sans-serif" fill="#51656B">Category</text>
+  <text x="620" y="352" font-size="13" font-family="Arial, sans-serif" fill="#51656B">Price</text>
+  <text x="700" y="352" font-size="13" font-family="Arial, sans-serif" fill="#51656B">Status</text>
+
+  <g opacity="0.93" font-family="Arial, sans-serif" font-size="12" fill="#2F454B">
+    <text x="88" y="386">104512</text>
+    <text x="190" y="386">義美 巧克力酥片 35公克 X 28入</text>
+    <text x="470" y="386">餅乾、洋芋片</text>
+    <text x="620" y="386">380.00</text>
+    <rect x="692" y="372" width="54" height="22" rx="11" fill="#E6F7EF"/>
+    <text x="708" y="387" fill="#0E7A49">可售</text>
+
+    <text x="88" y="418">132324</text>
+    <text x="190" y="418">Ergoking 網布人體工學椅 171 S Plus</text>
+    <text x="470" y="418">電腦桌椅</text>
+    <text x="620" y="418">8899.00</text>
+    <rect x="692" y="404" width="54" height="22" rx="11" fill="#E6F7EF"/>
+    <text x="708" y="419" fill="#0E7A49">可售</text>
+
+    <text x="88" y="450">151025</text>
+    <text x="190" y="450">Belkin BoostCharge Pro 行動電源 2入</text>
+    <text x="470" y="450">手機、平板周邊</text>
+    <text x="620" y="450">1269.00</text>
+    <rect x="692" y="436" width="54" height="22" rx="11" fill="#E6F7EF"/>
+    <text x="708" y="451" fill="#0E7A49">可售</text>
+  </g>
+
+  <text x="852" y="280" font-size="20" font-family="Arial, sans-serif" fill="#1F2B2D" font-weight="700">Food vs Electronics Trend</text>
+  <rect x="852" y="302" width="356" height="340" rx="10" fill="#FCFDFD" stroke="#E5ECEE"/>
+
+  <line x1="882" y1="606" x2="1180" y2="606" stroke="#C9D7DB"/>
+  <line x1="882" y1="546" x2="1180" y2="546" stroke="#E0EAED"/>
+  <line x1="882" y1="486" x2="1180" y2="486" stroke="#E0EAED"/>
+  <line x1="882" y1="426" x2="1180" y2="426" stroke="#E0EAED"/>
+
+  <polyline points="892,566 962,540 1032,556 1102,532 1172,548" fill="none" stroke="#0077B6" stroke-width="4"/>
+  <polyline points="892,520 962,500 1032,510 1102,492 1172,505" fill="none" stroke="#FF7F11" stroke-width="4"/>
+
+  <rect x="884" y="618" width="14" height="14" rx="3" fill="#0077B6"/>
+  <text x="904" y="630" font-size="13" font-family="Arial, sans-serif" fill="#365057">Food Avg Price</text>
+  <rect x="1036" y="618" width="14" height="14" rx="3" fill="#FF7F11"/>
+  <text x="1056" y="630" font-size="13" font-family="Arial, sans-serif" fill="#365057">Electronics Avg Price</text>
+</svg>

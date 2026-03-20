@@ -1,0 +1,58 @@
+<svg width="1200" height="460" viewBox="0 0 1200 460" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1200" height="460" fill="#F8FBFC"/>
+  <text x="44" y="58" font-family="Arial, sans-serif" font-size="34" font-weight="700" fill="#103239">Pipeline Overview</text>
+  <text x="44" y="88" font-family="Arial, sans-serif" font-size="17" fill="#5F7880">Public Costco TW pages -> ingestion -> analytics -> report / dashboard / alerts</text>
+
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#3F707A"/>
+    </marker>
+  </defs>
+
+  <g>
+    <rect x="44" y="126" width="250" height="218" rx="14" fill="#FFFFFF" stroke="#D5E3E7"/>
+    <text x="64" y="164" font-family="Arial, sans-serif" font-size="20" font-weight="700" fill="#1F4750">1. Crawl Layer</text>
+    <text x="64" y="196" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Costco TW API-first</text>
+    <text x="64" y="224" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• HTML fallback parser</text>
+    <text x="64" y="252" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Raw payload archive</text>
+    <text x="64" y="280" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Category discovery</text>
+    <text x="64" y="320" font-family="Arial, sans-serif" font-size="13" fill="#6B8790">Module: crawler.py</text>
+  </g>
+
+  <g>
+    <rect x="334" y="126" width="250" height="218" rx="14" fill="#FFFFFF" stroke="#D5E3E7"/>
+    <text x="354" y="164" font-family="Arial, sans-serif" font-size="20" font-weight="700" fill="#1F4750">2. Storage Layer</text>
+    <text x="354" y="196" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Product dimension</text>
+    <text x="354" y="224" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Price history timeline</text>
+    <text x="354" y="252" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Stock event tracking</text>
+    <text x="354" y="280" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Alert cooldown logs</text>
+    <text x="354" y="320" font-family="Arial, sans-serif" font-size="13" fill="#6B8790">Module: storage.py (SQLite)</text>
+  </g>
+
+  <g>
+    <rect x="624" y="126" width="250" height="218" rx="14" fill="#FFFFFF" stroke="#D5E3E7"/>
+    <text x="644" y="164" font-family="Arial, sans-serif" font-size="20" font-weight="700" fill="#1F4750">3. Insight Layer</text>
+    <text x="644" y="196" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Historical low alerts</text>
+    <text x="644" y="224" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Unit price parser</text>
+    <text x="644" y="252" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Forecast + backtest</text>
+    <text x="644" y="280" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Seasonality/keywords</text>
+    <text x="644" y="320" font-family="Arial, sans-serif" font-size="13" fill="#6B8790">Modules: CLI + analytics</text>
+  </g>
+
+  <g>
+    <rect x="914" y="126" width="242" height="218" rx="14" fill="#FFFFFF" stroke="#D5E3E7"/>
+    <text x="934" y="164" font-family="Arial, sans-serif" font-size="20" font-weight="700" fill="#1F4750">4. Delivery Layer</text>
+    <text x="934" y="196" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• CSV / JSON export</text>
+    <text x="934" y="224" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Markdown reports</text>
+    <text x="934" y="252" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Dashboard v2</text>
+    <text x="934" y="280" font-family="Arial, sans-serif" font-size="15" fill="#355C65">• Discord/Telegram/Email</text>
+    <text x="934" y="320" font-family="Arial, sans-serif" font-size="13" fill="#6B8790">schedule + notifier.py</text>
+  </g>
+
+  <line x1="294" y1="235" x2="334" y2="235" stroke="#3F707A" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="584" y1="235" x2="624" y2="235" stroke="#3F707A" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="874" y1="235" x2="914" y2="235" stroke="#3F707A" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="44" y="372" width="1112" height="54" rx="10" fill="#EAF5F8" stroke="#CCE0E6"/>
+  <text x="66" y="406" font-family="Arial, sans-serif" font-size="16" fill="#2F5961">Guardrails: host allowlist • XSS escaping • schema drift guard • large-file skip • timezone normalization (Asia/Taipei)</text>
+</svg>
