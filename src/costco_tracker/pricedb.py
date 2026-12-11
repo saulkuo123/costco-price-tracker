@@ -23,12 +23,15 @@ from zoneinfo import ZoneInfo
 DEFAULT_DB = "data/prices.db"
 DEFAULT_SNAPSHOTS = "data/snapshots"
 TAIPEI = ZoneInfo("Asia/Taipei")
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 APPLICATION_ID = 0x43505450  # CPTP
 _SIDECARS = ("-journal", "-wal", "-shm")
 _SAMPLE_LIMIT = 5
-_LOCK_TIMEOUT_SECONDS = 60.0
+_LOCK_TIMEOUT_SECONDS = 55.0
 _LOCK_POLL_SECONDS = 0.05
+_SQLITE_BUSY_TIMEOUT_SECONDS = 5.0
+_WRITER_CACHE_KIB = 32768
+_MASS_ABSENCE_HELD = "mass_absence_held"
 EVENT_TYPES = (
     "price_drop", "price_rise", "out_of_stock", "restocked",
     "new_arrival", "disappeared", "reappeared",
@@ -60,8 +63,10 @@ CREATE TABLE runs (
     total_results INTEGER,
     unique_products INTEGER NOT NULL,
     stop_reason TEXT NOT NULL,
+    absence_baseline INTEGER NOT NULL DEFAULT 0 CHECK (absence_baseline IN (0, 1)),
     absence_usable INTEGER NOT NULL DEFAULT 0 CHECK (absence_usable IN (0, 1)),
     absence_reason TEXT,
+    held_absence_count INTEGER NOT NULL DEFAULT 0,
     previous_absence_unique_products INTEGER,
     listed_products INTEGER,
     newly_missing_products INTEGER,
@@ -127,8 +132,20 @@ CREATE TABLE events (
     last_seen_run INTEGER REFERENCES runs,
     PRIMARY KEY (run_no, code, type)
 ) WITHOUT ROWID;
+CREATE TABLE mass_absence_candidates (
+    run_no INTEGER NOT NULL REFERENCES runs,
+    code TEXT NOT NULL REFERENCES products,
+    last_seen_run INTEGER NOT NULL REFERENCES runs,
+    PRIMARY KEY (run_no, code)
+) WITHOUT ROWID;
+CREATE TABLE mass_absence_approvals (
+    approval_no INTEGER PRIMARY KEY,
+    run_no INTEGER NOT NULL UNIQUE REFERENCES runs,
+    applied_after_run INTEGER NOT NULL REFERENCES runs
+);
 CREATE INDEX runs_by_date ON runs (crawl_date, run_no);
-CREATE INDEX absence_baselines ON runs (run_no) WHERE complete = 1 AND unique_products >= total_results;
+CREATE INDEX absence_baselines ON runs (run_no) WHERE absence_baseline = 1;
+CREATE INDEX mass_absence_by_sighting ON mass_absence_candidates (code, last_seen_run);
 CREATE INDEX events_by_type ON events (type, run_no);
 CREATE INDEX observed_prices ON price_history (code, price, from_run) WHERE price IS NOT NULL;
 CREATE INDEX promotions_by_end ON price_history (promo_end_date) WHERE promo_end_date IS NOT NULL;
@@ -171,9 +188,14 @@ class IngestResult:
     skipped: list[str] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    absence_warnings: dict[str, str] = field(default_factory=dict)
     invalid_products: int = 0
     invalid_fields: int = 0
-    deferred_absence: int = 0
+    accepted_absence: int | None = None
+
+    @property
+    def deferred_absence(self) -> int:
+        return len(self.absence_warnings)
 
 
 class RebuildBlocked(PriceDBError):
@@ -192,11 +214,22 @@ class _Batch:
     invalid_samples: list[str] = field(default_factory=list)
 
 
+@dataclass
+class _ExistingDB:
+    run_ids: set[str] = field(default_factory=set)
+    approvals: list[tuple[str, str]] = field(default_factory=list)
+
+
 def _connect(path: Path, *, mode: str = "rwc") -> sqlite3.Connection:
     target = f"{path.resolve().as_uri()}?mode={mode}"
-    conn = sqlite3.connect(target, uri=True)
+    conn = sqlite3.connect(target, uri=True, timeout=_SQLITE_BUSY_TIMEOUT_SECONDS)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    if mode != "ro":
+        conn.execute(f"PRAGMA cache_size = {-_WRITER_CACHE_KIB}")
+        # Dirty pages stay in memory until commit. With rollback journals,
+        # spilling mid-transaction can repeatedly wait for an exclusive lock.
+        conn.execute("PRAGMA cache_spill = OFF")
     return conn
 
 
@@ -453,22 +486,101 @@ def _record_product(
             _add_event(conn, run_no, code, "restocked", before, after)
 
 
-def _record_absences(conn: sqlite3.Connection, run_no: int, crawl_date: str) -> None:
-    # A missing date is evidence, including on days with an unusually large
-    # gap. Only a qualifying run on a distinct date can turn it into an event.
+_CONFIRMED_ABSENCES = """
+    FROM products p
+    WHERE p.listed = 1 AND p.last_seen_run < ? AND p.missing_since_date < ?
+"""
+_STILL_ABSENT_CANDIDATES = """
+    FROM mass_absence_candidates h JOIN products p ON p.code = h.code
+    WHERE h.run_no = ? AND p.listed = 1 AND p.last_seen_run = h.last_seen_run
+"""
+
+
+def _unlist_disappeared(conn: sqlite3.Connection, run_no: int) -> None:
     conn.execute(
-        """INSERT INTO events (run_no, code, type, last_seen_run)
-           SELECT ?, code, 'disappeared', last_seen_run FROM products
-           WHERE listed = 1 AND last_seen_run < ? AND missing_since_date < ?""",
-        (run_no, run_no, crawl_date),
+        """UPDATE products SET listed = 0
+           WHERE code IN (SELECT code FROM events WHERE run_no = ? AND type = 'disappeared')""",
+        (run_no,),
     )
+
+
+def _record_absences(conn: sqlite3.Connection, run_no: int, crawl_date: str, listed: int) -> int:
+    confirmed = conn.execute(
+        f"SELECT COUNT(*) {_CONFIRMED_ABSENCES}", (run_no, crawl_date),
+    ).fetchone()[0]
+    held = confirmed if confirmed * 100 > listed * 2 else 0
+    if held:
+        conn.execute(
+            f"""INSERT INTO mass_absence_candidates (run_no, code, last_seen_run)
+                SELECT ?, p.code, p.last_seen_run {_CONFIRMED_ABSENCES}""",
+            (run_no, run_no, crawl_date),
+        )
+    elif confirmed:
+        # A later smaller catalog gap must not publish any outstanding held
+        # candidates. A new sighting ends the held absence for that product.
+        conn.execute(
+            f"""INSERT INTO events (run_no, code, type, last_seen_run)
+                SELECT ?, p.code, 'disappeared', p.last_seen_run {_CONFIRMED_ABSENCES}
+                AND NOT EXISTS (
+                    SELECT 1 FROM mass_absence_candidates h
+                    WHERE h.code = p.code AND h.last_seen_run = p.last_seen_run
+                )""",
+            (run_no, run_no, crawl_date),
+        )
+        _unlist_disappeared(conn, run_no)
+
     conn.execute(
-        """UPDATE products
-           SET listed = (missing_since_date IS NULL OR missing_since_date = ?),
-               missing_since_date = COALESCE(missing_since_date, ?)
-           WHERE listed = 1 AND last_seen_run < ?""",
-        (crawl_date, crawl_date, run_no),
+        """UPDATE products SET missing_since_date = ?
+           WHERE listed = 1 AND last_seen_run < ? AND missing_since_date IS NULL""",
+        (crawl_date, run_no),
     )
+    return held
+
+
+def _accept_mass_absence(conn: sqlite3.Connection, run_id: str) -> int:
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        held_run = conn.execute(
+            "SELECT run_no FROM runs WHERE run_id = ? AND absence_reason = ?",
+            (run_id, _MASS_ABSENCE_HELD),
+        ).fetchone()
+        if held_run is None:
+            raise PriceDBError(f"{run_id} 沒有待確認的大量下架。")
+        run_no = held_run["run_no"]
+        approved = conn.execute(
+            "SELECT 1 FROM mass_absence_approvals WHERE run_no = ?", (run_no,),
+        ).fetchone()
+        if approved:
+            return conn.execute(
+                "SELECT COUNT(*) FROM events WHERE run_no = ? AND type = 'disappeared'", (run_no,),
+            ).fetchone()[0]
+
+        count = conn.execute(
+            f"""INSERT INTO events (run_no, code, type, last_seen_run)
+                SELECT ?, h.code, 'disappeared', h.last_seen_run {_STILL_ABSENT_CANDIDATES}""",
+            (run_no, run_no),
+        ).rowcount
+        _unlist_disappeared(conn, run_no)
+        if count:
+            conn.execute("UPDATE runs SET absence_usable = 1 WHERE run_no = ?", (run_no,))
+        conn.execute(
+            """INSERT INTO mass_absence_approvals (run_no, applied_after_run)
+               SELECT ?, MAX(run_no) FROM runs""",
+            (run_no,),
+        )
+        return count
+
+
+def _clear_resolved_absence_warnings(conn: sqlite3.Connection, result: IngestResult) -> None:
+    for run_id in list(result.absence_warnings):
+        row = conn.execute(
+            "SELECT run_no FROM runs WHERE run_id = ? AND absence_reason = ?",
+            (run_id, _MASS_ABSENCE_HELD),
+        ).fetchone()
+        if row is not None and not conn.execute(
+            f"SELECT 1 {_STILL_ABSENT_CANDIDATES} LIMIT 1", (row["run_no"],),
+        ).fetchone():
+            del result.absence_warnings[run_id]
 
 
 def _run_status(conn: sqlite3.Connection, run: _Run) -> str:
@@ -486,21 +598,16 @@ _ABSENCE_REASONS = {
     "incomplete_crawl": "抓取批次不完整",
     "below_total_results": "商品數低於回報總數，或回報未提供總數",
     "below_previous_size": "商品數低於前一完整批次商品數的 97%",
-    "too_many_missing": "新缺席商品超過先前在架商品的 2%",
 }
 
 
-def _absence_reason(
-    run: _Run, previous: int | None, listed: int, newly_missing: int,
-) -> str | None:
+def _absence_reason(run: _Run, previous: int | None) -> str | None:
     if not run.complete:
         return "incomplete_crawl"
     if run.total_results is None or run.unique_products < run.total_results:
         return "below_total_results"
     if previous is not None and run.unique_products * 100 < previous * 97:
         return "below_previous_size"
-    if newly_missing * 100 > listed * 2:
-        return "too_many_missing"
     return None
 
 
@@ -509,8 +616,7 @@ def _ingest_run(conn: sqlite3.Connection, run: _Run, batch: _Batch) -> str | Non
         conn.execute("BEGIN IMMEDIATE")
         had_complete_run = conn.execute("SELECT 1 FROM runs WHERE complete = 1 LIMIT 1").fetchone()
         previous = conn.execute(
-            """SELECT unique_products FROM runs WHERE complete = 1 AND unique_products >= total_results
-               ORDER BY run_no DESC LIMIT 1"""
+            "SELECT unique_products FROM runs WHERE absence_baseline = 1 ORDER BY run_no DESC LIMIT 1"
         ).fetchone()
         previous_count = previous["unique_products"] if previous is not None else None
         # Use the existing catalog as the denominator so a wave of new listings
@@ -533,21 +639,28 @@ def _ingest_run(conn: sqlite3.Connection, run: _Run, batch: _Batch) -> str | Non
                WHERE listed = 1 AND last_seen_run < ? AND missing_since_date IS NULL""",
             (run_no,),
         ).fetchone()[0]
-        reason = _absence_reason(run, previous_count, listed, newly_missing)
+        reason = _absence_reason(run, previous_count)
+        qualified = reason is None
+        held = _record_absences(conn, run_no, run.crawl_date, listed) if qualified else 0
+        if held:
+            reason = _MASS_ABSENCE_HELD
         conn.execute(
-            """UPDATE runs SET absence_usable = ?, absence_reason = ?,
+            """UPDATE runs SET absence_baseline = ?, absence_usable = ?, absence_reason = ?,
+                   held_absence_count = ?,
                    previous_absence_unique_products = ?, listed_products = ?, newly_missing_products = ?
                WHERE run_no = ?""",
-            (reason is None, reason, previous_count, listed, newly_missing, run_no),
+            (qualified, reason is None, reason, held, previous_count, listed, newly_missing, run_no),
         )
-        if reason is None or reason == "too_many_missing":
-            _record_absences(conn, run_no, run.crawl_date)
+    if held:
+        return (
+            f"{run.run_id} 暫緩 {held} 件商品下架，超過先前 {listed} 件在架商品的 2%。"
+            f"確認後請執行 db-ingest --accept-mass-absence {run.run_id}。"
+        )
     if reason is not None and run.complete:
-        action = "延後新缺席判定，仍確認跨日缺席" if reason == "too_many_missing" else "延後缺席判定"
         reported = run.total_results if run.total_results is not None else "未知"
         baseline = previous_count if previous_count is not None else "無"
         return (
-            f"{run.run_id} {action}：{_ABSENCE_REASONS[reason]}"
+            f"{run.run_id} 延後缺席判定：{_ABSENCE_REASONS[reason]}"
             f"（商品 {run.unique_products}／回報 {reported}，"
             f"前一符合總數條件的完整批次 {baseline}，新缺席 {newly_missing}／先前在架 {listed}）"
         )
@@ -560,8 +673,7 @@ def _commit_batch(conn: sqlite3.Connection, run: _Run, batch: _Batch, result: In
     result.invalid_products += batch.invalid_products
     result.invalid_fields += batch.invalid_fields
     if warning is not None:
-        result.deferred_absence += 1
-        result.warnings.append(warning)
+        result.absence_warnings[run.run_id] = warning
     if batch.invalid_fields:
         result.warnings.append(
             f"{run.run_id} 有 {batch.invalid_products} 件商品、{batch.invalid_fields} 個欄位"
@@ -615,7 +727,17 @@ def _database_lock(directory: Path, *, exclusive: bool = False) -> Iterator[None
                 time.sleep(min(_LOCK_POLL_SECONDS, remaining))
             else:
                 break
-        yield
+        try:
+            yield
+        except sqlite3.OperationalError as exc:
+            if exclusive and (getattr(exc, "sqlite_errorcode", 0) & 0xFF) in (
+                sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED,
+            ):
+                raise PriceDBError(
+                    f"等待 SQLite 寫入鎖逾時（上限 {_SQLITE_BUSY_TIMEOUT_SECONDS:g} 秒）。"
+                    "請結束仍在讀取價格資料庫的查詢或交易後重試。"
+                ) from exc
+            raise
     finally:
         os.close(fd)
 
@@ -637,6 +759,7 @@ def _clean_staged_files(db: Path) -> None:
 
 def ingest_directory(
     snapshots: str | Path = DEFAULT_SNAPSHOTS, db_path: str | Path = DEFAULT_DB,
+    *, accept_mass_absence: str | None = None,
 ) -> IngestResult:
     folder, db = Path(snapshots), Path(db_path)
     db.parent.mkdir(parents=True, exist_ok=True)
@@ -644,32 +767,51 @@ def ingest_directory(
         _clean_staged_files(db)
         with closing(_connect(db)) as conn:
             _check_schema(conn, initialize=True)
-            return _ingest_directory(conn, folder)
+            result = _ingest_directory(conn, folder)
+            if accept_mass_absence is not None:
+                if result.refused:
+                    # An out-of-order snapshot may contain a later sighting
+                    # that the live database has not recorded.
+                    result.warnings.append(f"有尚未入庫的舊批次，未確認 {accept_mass_absence} 的大量下架。")
+                else:
+                    result.accepted_absence = _accept_mass_absence(conn, accept_mass_absence)
+                    _clear_resolved_absence_warnings(conn, result)
+            return result
 
 
-def _read_existing_runs(conn: sqlite3.Connection) -> set[str]:
+def _read_existing_runs(conn: sqlite3.Connection) -> _ExistingDB:
     app_id = conn.execute("PRAGMA application_id").fetchone()[0]
     if app_id == APPLICATION_ID:
         columns = conn.execute("PRAGMA table_info(runs)")
-        if any(column["name"] == "run_id" for column in columns):
-            return {row["run_id"] for row in conn.execute("SELECT run_id FROM runs")}
-        return set()
+        if not any(column["name"] == "run_id" for column in columns):
+            return _ExistingDB()
+        existing = _ExistingDB({row["run_id"] for row in conn.execute("SELECT run_id FROM runs")})
+        if conn.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mass_absence_approvals'"
+        ).fetchone():
+            existing.approvals = [tuple(row) for row in conn.execute(
+                """SELECT held.run_id, checkpoint.run_id FROM mass_absence_approvals a
+                   JOIN runs held ON held.run_no = a.run_no
+                   JOIN runs checkpoint ON checkpoint.run_no = a.applied_after_run
+                   ORDER BY a.approval_no"""
+            )]
+        return existing
     if (
         app_id == 0 and conn.execute("PRAGMA user_version").fetchone()[0] == 0
         and not conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
     ):
-        return set()
+        return _ExistingDB()
     raise PriceDBError("無法使用此價格資料庫：目標是其他有效的 SQLite 資料庫。")
 
 
-def _existing_runs(db: Path, result: IngestResult, *, force: bool) -> set[str]:
+def _existing_runs(db: Path, result: IngestResult, *, force: bool) -> _ExistingDB:
     try:
         with db.open("rb") as source:
             header = source.read(100)
     except FileNotFoundError:
-        return set()
+        return _ExistingDB()
     if not header:
-        return set()
+        return _ExistingDB()
 
     ours = len(header) >= 72 and int.from_bytes(header[68:72], "big") == APPLICATION_ID
     if not ours and not header.startswith(b"SQLite format 3\0"):
@@ -701,7 +843,7 @@ def _existing_runs(db: Path, result: IngestResult, *, force: bool) -> set[str]:
     if not ours and not force:
         raise PriceDBError("目標 SQLite 資料庫毀損，且無本專案識別碼。若確定取代，請加上 --force。")
     result.warnings.append("原資料庫毀損，無法核對原有批次。")
-    return set()
+    return _ExistingDB()
 
 
 def _publish_rebuild(staged: Path, db: Path) -> None:
@@ -746,6 +888,22 @@ def rebuild_database(
         if not runs:
             raise PriceDBError("找不到可入庫的批次，重建未發布。")
 
+        existing = _existing_runs(db, result, force=force)
+        run_ids = {run.run_id for run in runs}
+        missing = sorted(existing.run_ids - run_ids)
+        if missing:
+            details = f"原資料庫有 {len(missing)} 批不在本次快照：{'、'.join(missing[:_SAMPLE_LIMIT])}"
+            if not force:
+                result.refused.append(f"{details}。若確定移除，請加上 --force。")
+                raise RebuildBlocked(result)
+            result.warnings.append(f"{details}，已依 --force 同意移除。")
+        approvals_by_checkpoint: dict[str, list[str]] = {}
+        for held, checkpoint in existing.approvals:
+            if held in run_ids and checkpoint in run_ids:
+                approvals_by_checkpoint.setdefault(checkpoint, []).append(held)
+            else:
+                result.warnings.append(f"大量下架核准 {held} 缺少重播所需的批次，已依 --force 略過。")
+
         fd, name = tempfile.mkstemp(dir=db.parent, prefix=f".{db.name}.", suffix=".tmp")
         os.close(fd)
         staged = Path(name)
@@ -758,13 +916,9 @@ def rebuild_database(
                         # A pair changed after validation. Retry from a stable source set.
                         raise RebuildBlocked(result)
                     _commit_batch(conn, run, batch, result)
-            missing = sorted(_existing_runs(db, result, force=force) - {run.run_id for run in runs})
-            if missing:
-                details = f"原資料庫有 {len(missing)} 批不在本次快照：{'、'.join(missing[:_SAMPLE_LIMIT])}"
-                if not force:
-                    result.refused.append(f"{details}。若確定移除，請加上 --force。")
-                    raise RebuildBlocked(result)
-                result.warnings.append(f"{details}，已依 --force 同意移除。")
+                    for held in approvals_by_checkpoint.get(run.run_id, ()):
+                        _accept_mass_absence(conn, held)
+                        _clear_resolved_absence_warnings(conn, result)
             _publish_rebuild(staged, db)
             return result
         finally:

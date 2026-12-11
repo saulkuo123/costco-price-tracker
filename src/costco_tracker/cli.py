@@ -89,6 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--db", dest="price_db", help="價格資料庫路徑（預設 data/prices.db）")
     for command in (db_ingest, db_rebuild):
         command.add_argument("--snapshots", default=pricedb.DEFAULT_SNAPSHOTS, help="快照目錄")
+    db_ingest.add_argument("--accept-mass-absence", metavar="RUN_ID", help="確認指定批次的大量下架")
     db_rebuild.add_argument("--allow-skipped", action="store_true", help="略過無效的快照後仍發布")
     db_rebuild.add_argument(
         "--force", action="store_true",
@@ -453,13 +454,14 @@ _PRICE_EVENT_LABELS = {
 def _print_price_ingest_result(
     prefix: str, result: pricedb.IngestResult, *, fail_on_deferred: bool = False,
 ) -> int:
-    for message in (*result.skipped, *result.refused, *result.warnings):
+    for message in (*result.skipped, *result.refused, *result.warnings, *result.absence_warnings.values()):
         print(message, file=sys.stderr)
+    accepted = f"已確認 {result.accepted_absence} 件商品下架。" if result.accepted_absence is not None else ""
     print(
         f"{prefix}已入庫 {result.unchanged} 批，略過 {len(result.skipped)} 批，"
         f"拒絕 {len(result.refused)} 批，缺席延後 {result.deferred_absence} 批，"
         f"{result.invalid_products} 件商品、"
-        f"{result.invalid_fields} 個欄位改存 NULL。"
+        f"{result.invalid_fields} 個欄位改存 NULL。{accepted}"
     )
     if result.skipped or result.refused:
         return 2
@@ -490,7 +492,9 @@ def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 args.snapshots, db_path, allow_skipped=args.allow_skipped, force=args.force,
             )
             return _print_price_ingest_result(f"重建完成，匯入 {result.ingested} 批。", result)
-        result = pricedb.ingest_directory(args.snapshots, db_path)
+        result = pricedb.ingest_directory(
+            args.snapshots, db_path, accept_mass_absence=args.accept_mass_absence,
+        )
         return _print_price_ingest_result(
             f"匯入 {result.ingested} 批，", result, fail_on_deferred=True,
         )
