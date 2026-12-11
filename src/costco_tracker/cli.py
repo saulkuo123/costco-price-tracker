@@ -410,7 +410,7 @@ def _cmd_crawl_all(
         sort=args.sort,
     )
     print(format_zh_summary(result))
-    return 0 if result.complete else 2
+    return 0 if result.complete else 3
 
 
 def _cmd_crawl(service: TrackerService, args: argparse.Namespace) -> None:

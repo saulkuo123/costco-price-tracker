@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import errno
 import gzip
 import json
 import math
 import os
 import re
+import shutil
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -31,8 +33,27 @@ DEFAULT_TIMEOUT = 20.0
 MAX_ATTEMPTS = 3
 MAX_RETRY_AFTER_SECONDS = 60.0
 MAX_CONSECUTIVE_FAILURES = 5
+MAX_RECORDED_PRODUCT_ERRORS = 10
+OUTPUT_FILE_MODE = 0o644
 
 _SORT_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+_HOST_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+
+_NON_RETRYABLE_REQUEST_ERRORS = (
+    requests.TooManyRedirects,
+    requests.URLRequired,
+    requests.exceptions.MissingSchema,
+    requests.exceptions.InvalidSchema,
+    requests.exceptions.InvalidURL,
+    requests.exceptions.InvalidHeader,
+    requests.exceptions.InvalidProxyURL,
+)
+
+_HARDLINK_UNSUPPORTED_ERRNOS = frozenset(
+    code
+    for name in ("EOPNOTSUPP", "ENOTSUP", "EPERM", "ENOSYS", "EXDEV", "EINVAL")
+    if (code := getattr(errno, name, None)) is not None
+)
 
 
 @dataclass(slots=True)
@@ -57,6 +78,9 @@ class CatalogRunResult:
     complete: bool
     snapshot_path: Path
     metadata_path: Path
+    totals_decreased: bool = False
+    product_error_count: int = 0
+    product_errors: list[dict[str, Any]] = field(default_factory=list)
 
     def to_metadata_dict(self) -> dict[str, Any]:
         return {
@@ -73,19 +97,62 @@ class CatalogRunResult:
             "pages_fetched": self.pages_fetched,
             "pages_failed": list(self.pages_failed),
             "total_results": self.total_results,
+            "totals_decreased": self.totals_decreased,
             "unique_products": self.unique_products,
             "duplicates": self.duplicates,
             "skipped": self.skipped,
+            "product_error_count": self.product_error_count,
+            "product_errors": list(self.product_errors),
             "stop_reason": self.stop_reason,
             "complete": self.complete,
             "snapshot_file": self.snapshot_path.name,
         }
 
 
+def _has_surrogate(text: str) -> bool:
+    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+
+
+def _sanitize_error_text(text: str) -> str:
+    return text.encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+
+def _has_disallowed_url_chars(text: str) -> bool:
+    return any(
+        ch == "\\"
+        or ch.isspace()
+        or ord(ch) < 32
+        or ord(ch) == 127
+        or (0xD800 <= ord(ch) <= 0xDFFF)
+        for ch in text
+    )
+
+
+def _is_costco_tw_host(host: str) -> bool:
+    lowered = host.lower()
+    if lowered == "costco.com.tw":
+        return True
+    suffix = ".costco.com.tw"
+    if not lowered.endswith(suffix):
+        return False
+    prefix = lowered[: -len(suffix)]
+    if not prefix:
+        return False
+    return all(_HOST_LABEL_PATTERN.match(label) is not None for label in prefix.split("."))
+
+
 def validate_catalog_url(url: str) -> None:
-    parsed = urlparse(url)
+    if not isinstance(url, str) or not url or _has_disallowed_url_chars(url):
+        raise ValueError(f"catalog crawler received invalid URL: {url!r}")
+    try:
+        parsed = urlparse(url)
+        _ = parsed.hostname
+    except ValueError as exc:
+        raise ValueError(f"catalog crawler received malformed URL {url!r}: {exc}") from exc
     if parsed.scheme.lower() != "https":
         raise ValueError(f"catalog crawler requires https URL, got: {url!r}")
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise ValueError(f"catalog crawler forbids userinfo in URL: {url!r}")
     if parsed.netloc.lower() != CATALOG_HOST:
         raise ValueError(f"catalog crawler requires host {CATALOG_HOST}, got: {parsed.netloc!r}")
 
@@ -117,7 +184,7 @@ def _validate_sort(sort: str) -> str:
 
 
 def _as_str(value: Any) -> str | None:
-    if not isinstance(value, str):
+    if not isinstance(value, str) or _has_surrogate(value):
         return None
     cleaned = value.strip()
     return cleaned if cleaned else None
@@ -127,7 +194,10 @@ def _as_float(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
-        result = float(value)
+        try:
+            result = float(value)
+        except (OverflowError, ValueError, TypeError):
+            return None
         return result if math.isfinite(result) else None
     return None
 
@@ -140,15 +210,19 @@ def _as_nonneg_int(value: Any) -> int | None:
     return None
 
 
+def _as_pos_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int) and value >= 1:
+        return value
+    return None
+
+
 def _as_bool(value: Any) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _has_disallowed_url_chars(text: str) -> bool:
-    return any(ch.isspace() or ord(ch) < 32 for ch in text)
-
-
-def parse_product_url(raw_url: Any) -> str | None:
+def _normalize_costco_tw_https_url(raw_url: Any) -> str | None:
     if not isinstance(raw_url, str):
         return None
     cleaned = raw_url.strip()
@@ -157,20 +231,34 @@ def parse_product_url(raw_url: Any) -> str | None:
     lower = cleaned.lower()
     if not (cleaned.startswith("/") or lower.startswith("https://")):
         return None
-    candidate = urljoin(CATALOG_BASE_URL, cleaned)
-    parsed = urlparse(candidate)
+    try:
+        candidate = urljoin(CATALOG_BASE_URL, cleaned)
+        parsed = urlparse(candidate)
+        host = parsed.hostname
+    except ValueError:
+        return None
+    if _has_disallowed_url_chars(candidate):
+        return None
     if parsed.scheme.lower() != "https":
         return None
-    host = (parsed.hostname or "").lower()
-    if not (host == "costco.com.tw" or host.endswith(".costco.com.tw")):
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return None
+    if not host or not _is_costco_tw_host(host):
         return None
     return candidate
+
+
+def parse_product_url(raw_url: Any) -> str | None:
+    return _normalize_costco_tw_https_url(raw_url)
 
 
 def extract_category_path(product_url: str | None) -> list[str]:
     if not product_url:
         return []
-    parsed = urlparse(product_url)
+    try:
+        parsed = urlparse(product_url)
+    except ValueError:
+        return []
     parts = [unquote(seg) for seg in parsed.path.split("/") if seg]
     if "p" not in parts:
         return []
@@ -184,19 +272,7 @@ def extract_category_path(product_url: str | None) -> list[str]:
 
 
 def _normalize_https_image_url(raw_url: Any) -> str | None:
-    if not isinstance(raw_url, str):
-        return None
-    cleaned = raw_url.strip()
-    if not cleaned or _has_disallowed_url_chars(cleaned):
-        return None
-    lower = cleaned.lower()
-    if not (cleaned.startswith("/") or lower.startswith("https://")):
-        return None
-    candidate = urljoin(CATALOG_BASE_URL, cleaned)
-    parsed = urlparse(candidate)
-    if parsed.scheme.lower() != "https" or not parsed.hostname:
-        return None
-    return candidate
+    return _normalize_costco_tw_https_url(raw_url)
 
 
 def parse_image_url(images: Any) -> str | None:
@@ -234,18 +310,18 @@ def parse_image_url(images: Any) -> str | None:
 
 
 def convert_utc_to_taipei_iso(raw_value: Any) -> str | None:
-    if not isinstance(raw_value, str):
+    if not isinstance(raw_value, str) or _has_surrogate(raw_value):
         return None
     cleaned = raw_value.strip()
     if not cleaned:
         return None
     try:
         dt = datetime.fromisoformat(cleaned)
-    except ValueError:
+        if dt.tzinfo is None:
+            return None
+        return dt.astimezone(TAIPEI_TZ).isoformat(timespec="seconds")
+    except (ValueError, OverflowError):
         return None
-    if dt.tzinfo is None:
-        return None
-    return dt.astimezone(TAIPEI_TZ).isoformat(timespec="seconds")
 
 
 def parse_retry_after(raw_value: Any, now_utc: datetime) -> float | None:
@@ -259,13 +335,13 @@ def parse_retry_after(raw_value: Any, now_utc: datetime) -> float | None:
     except ValueError:
         try:
             dt = parsedate_to_datetime(text)
+            if dt is None:
+                return None
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return max(0.0, (dt.astimezone(timezone.utc) - now_utc).total_seconds())
         except (TypeError, ValueError, OverflowError):
             return None
-        if dt is None:
-            return None
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return max(0.0, (dt.astimezone(timezone.utc) - now_utc).total_seconds())
     if math.isnan(seconds):
         return None
     if math.isinf(seconds):
@@ -280,7 +356,11 @@ def parse_catalog_product(product: Any) -> dict[str, Any] | None:
     raw_code = product.get("code")
     if isinstance(raw_code, bool) or raw_code is None:
         return None
-    if isinstance(raw_code, (str, int)):
+    if isinstance(raw_code, str):
+        if _has_surrogate(raw_code):
+            return None
+        code = raw_code.strip()
+    elif isinstance(raw_code, int):
         code = str(raw_code).strip()
     else:
         return None
@@ -399,8 +479,14 @@ def _compute_complete(
     pages_failed: list[dict[str, Any]],
     total_results: int | None,
     unique_products: int,
+    totals_decreased: bool = False,
+    product_error_count: int = 0,
 ) -> bool:
     if stop_reason != "completed":
+        return False
+    if totals_decreased:
+        return False
+    if product_error_count > 0:
         return False
     if pages_expected is None or pages_expected <= 0:
         return False
@@ -413,19 +499,45 @@ def _compute_complete(
     return unique_products * 100 >= total_results * 99
 
 
+def _publish_file_without_overwrite(tmp_path: Path, final_path: Path) -> None:
+    os.chmod(tmp_path, OUTPUT_FILE_MODE)
+    try:
+        os.link(tmp_path, final_path)
+        return
+    except FileExistsError:
+        raise
+    except OSError as exc:
+        if exc.errno not in _HARDLINK_UNSUPPORTED_ERRNOS:
+            raise
+
+    # Fallback for filesystems that do not support hard links (e.g. FAT/exFAT/FUSE):
+    # O_CREAT | O_EXCL atomically refuses to overwrite an existing file.
+    fd = os.open(final_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, OUTPUT_FILE_MODE)
+    try:
+        with os.fdopen(fd, "wb") as dst_fh, tmp_path.open("rb") as src_fh:
+            shutil.copyfileobj(src_fh, dst_fh)
+            dst_fh.flush()
+            os.fsync(dst_fh.fileno())
+        os.chmod(final_path, OUTPUT_FILE_MODE)
+    except BaseException:
+        final_path.unlink(missing_ok=True)
+        raise
+
+
 def _publish_pair_without_overwrite(
     tmp_snapshot: Path,
     final_snapshot: Path,
     tmp_meta: Path,
     final_meta: Path,
 ) -> None:
-    linked_snapshot = False
+    published_snapshot = False
     try:
-        os.link(tmp_snapshot, final_snapshot)
-        linked_snapshot = True
-        os.link(tmp_meta, final_meta)
+        # Publish the snapshot first and run.json LAST so run.json is the marker of a finished run.
+        _publish_file_without_overwrite(tmp_snapshot, final_snapshot)
+        published_snapshot = True
+        _publish_file_without_overwrite(tmp_meta, final_meta)
     except BaseException:
-        if linked_snapshot:
+        if published_snapshot:
             final_snapshot.unlink(missing_ok=True)
         raise
     finally:
@@ -454,6 +566,7 @@ class CatalogCrawler:
             self.session = session
         else:
             sess = requests.Session()
+            sess.trust_env = False
             sess.headers.update(
                 {
                     "User-Agent": USER_AGENT,
@@ -515,9 +628,12 @@ class CatalogCrawler:
         pages_fetched = 0
         pages_failed: list[dict[str, Any]] = []
         total_results: int | None = None
+        totals_decreased = False
         unique_products = 0
         duplicates = 0
         skipped = 0
+        product_error_count = 0
+        product_errors: list[dict[str, Any]] = []
         consecutive_failures = 0
         stop_reason = "completed"
 
@@ -539,7 +655,7 @@ class CatalogCrawler:
             last_request_start = self.clock()
 
         try:
-            with gzip.open(tmp_snapshot, mode="wt", encoding="utf-8") as gz_handle:
+            with gzip.open(tmp_snapshot, mode="wb") as gz_handle:
                 current_page = 0
                 while True:
                     if pages_expected is not None and current_page >= pages_expected:
@@ -586,8 +702,11 @@ class CatalogCrawler:
                                 timeout=self.timeout,
                                 allow_redirects=False,
                             )
-                        except (requests.Timeout, requests.ConnectionError) as exc:
-                            page_error = f"{type(exc).__name__}: {exc}"
+                        except _NON_RETRYABLE_REQUEST_ERRORS as exc:
+                            page_error = _sanitize_error_text(f"{type(exc).__name__}: {exc}")
+                            break
+                        except requests.RequestException as exc:
+                            page_error = _sanitize_error_text(f"{type(exc).__name__}: {exc}")
                             if attempt + 1 < MAX_ATTEMPTS:
                                 backoff = delay * (2 ** (attempt + 1))
                                 next_allowed_start = max(
@@ -597,14 +716,18 @@ class CatalogCrawler:
                                 continue
                             page_error = f"{page_error} (after {MAX_ATTEMPTS} attempts)"
                             break
-                        except requests.RequestException as exc:
-                            page_error = f"{type(exc).__name__}: {exc}"
+                        except ValueError as exc:
+                            # requests may raise bare ValueError on malformed redirect Location
+                            # even when allow_redirects=False; keep handler tight around session.get.
+                            page_error = _sanitize_error_text(f"malformed response/redirect: {exc}")
                             break
 
                         if _response_is_redirect(resp):
                             location = _header_get(getattr(resp, "headers", None), "Location")
                             suffix = f" -> {location}" if location else ""
-                            page_error = f"redirect refused (HTTP {resp.status_code}{suffix})"
+                            page_error = _sanitize_error_text(
+                                f"redirect refused (HTTP {resp.status_code}{suffix})"
+                            )
                             break
 
                         resp_url = getattr(resp, "url", None)
@@ -612,7 +735,7 @@ class CatalogCrawler:
                             try:
                                 validate_catalog_url(resp_url)
                             except ValueError as exc:
-                                page_error = f"disallowed response URL: {exc}"
+                                page_error = _sanitize_error_text(f"disallowed response URL: {exc}")
                                 break
 
                         status = resp.status_code
@@ -621,13 +744,13 @@ class CatalogCrawler:
                             abort_reason = "http_403"
                             break
 
-                        if status == 429:
+                        if status in (429, 503):
                             now_utc = _to_taipei(self.now_fn()).astimezone(timezone.utc)
                             raw_retry = _header_get(getattr(resp, "headers", None), "Retry-After")
                             retry_after = parse_retry_after(raw_retry, now_utc)
                             if retry_after is not None and retry_after > MAX_RETRY_AFTER_SECONDS:
                                 page_error = (
-                                    f"HTTP 429 Retry-After {retry_after:g}s exceeds "
+                                    f"HTTP {status} Retry-After {retry_after:g}s exceeds "
                                     f"{int(MAX_RETRY_AFTER_SECONDS)}s limit"
                                 )
                                 abort_reason = "retry_after_exceeded"
@@ -641,10 +764,15 @@ class CatalogCrawler:
                                 (last_request_start or 0.0) + delay,
                                 self.clock() + wait_sec,
                             )
-                            page_error = "HTTP 429 Too Many Requests"
+                            label = (
+                                "HTTP 429 Too Many Requests"
+                                if status == 429
+                                else "HTTP 503 Service Unavailable"
+                            )
+                            page_error = label
                             if attempt + 1 < MAX_ATTEMPTS:
                                 continue
-                            page_error = f"HTTP 429 Too Many Requests (after {MAX_ATTEMPTS} attempts)"
+                            page_error = f"{label} (after {MAX_ATTEMPTS} attempts)"
                             break
 
                         if 500 <= status < 600:
@@ -666,7 +794,7 @@ class CatalogCrawler:
                         try:
                             parsed_json = resp.json()
                         except (ValueError, json.JSONDecodeError) as exc:
-                            page_error = f"invalid JSON: {exc}"
+                            page_error = _sanitize_error_text(f"invalid JSON: {exc}")
                             break
 
                         if not isinstance(parsed_json, dict) or not isinstance(
@@ -675,43 +803,97 @@ class CatalogCrawler:
                             page_error = "invalid JSON payload structure (missing products list)"
                             break
 
+                        pagination = parsed_json.get("pagination")
+                        if not isinstance(pagination, dict):
+                            page_error = "invalid pagination (missing pagination object)"
+                            break
+                        new_total_pages = _as_pos_int(pagination.get("totalPages"))
+                        new_total_results = _as_pos_int(pagination.get("totalResults"))
+                        if new_total_pages is None or new_total_results is None:
+                            page_error = (
+                                "invalid pagination (totalPages and totalResults must be positive integers)"
+                            )
+                            break
+
                         payload = parsed_json
                         page_error = None
                         break
 
                     if payload is not None:
-                        consecutive_failures = 0
-                        pages_fetched += 1
+                        pagination = payload["pagination"]
+                        new_total_pages = pagination["totalPages"]
+                        new_total_results = pagination["totalResults"]
 
-                        pagination = payload.get("pagination")
-                        if isinstance(pagination, dict):
-                            new_total_pages = _as_nonneg_int(pagination.get("totalPages"))
-                            if new_total_pages is not None:
-                                pages_expected = new_total_pages
-                            new_total_results = _as_nonneg_int(pagination.get("totalResults"))
-                            if new_total_results is not None:
-                                total_results = new_total_results
+                        if pages_expected is not None and new_total_pages < pages_expected:
+                            totals_decreased = True
+                        else:
+                            pages_expected = new_total_pages
 
-                        raw_products = payload.get("products") or []
+                        if total_results is not None and new_total_results < total_results:
+                            totals_decreased = True
+                        else:
+                            total_results = new_total_results
+
+                        raw_products = payload["products"]
+                        page_new = 0
+                        page_dups = 0
+                        page_skipped = 0
+
                         for item in raw_products:
-                            record = parse_catalog_product(item)
-                            if record is None:
+                            try:
+                                record = parse_catalog_product(item)
+                                if record is None:
+                                    skipped += 1
+                                    page_skipped += 1
+                                    continue
+                                code = record["code"]
+                                if code in seen_codes:
+                                    duplicates += 1
+                                    page_dups += 1
+                                    continue
+                                encoded_line = (
+                                    json.dumps(record, ensure_ascii=False) + "\n"
+                                ).encode("utf-8")
+                                gz_handle.write(encoded_line)
+                            except Exception as exc:
                                 skipped += 1
+                                page_skipped += 1
+                                product_error_count += 1
+                                if len(product_errors) < MAX_RECORDED_PRODUCT_ERRORS:
+                                    raw_code = item.get("code") if isinstance(item, dict) else None
+                                    safe_code = (
+                                        _sanitize_error_text(str(raw_code))
+                                        if raw_code is not None
+                                        else None
+                                    )
+                                    product_errors.append(
+                                        {
+                                            "page": current_page,
+                                            "code": safe_code,
+                                            "error": _sanitize_error_text(
+                                                f"{type(exc).__name__}: {exc}"
+                                            ),
+                                        }
+                                    )
                                 continue
-                            code = record["code"]
-                            if code in seen_codes:
-                                duplicates += 1
-                                continue
+
                             seen_codes.add(code)
-                            gz_handle.write(json.dumps(record, ensure_ascii=False) + "\n")
                             unique_products += 1
+                            page_new += 1
 
-                        if pages_expected is None and not raw_products:
-                            stop_reason = "missing_pagination"
-                            break
+                        if page_new > 0:
+                            consecutive_failures = 0
+                            pages_fetched += 1
+                            current_page += 1
+                            continue
 
-                        current_page += 1
-                        continue
+                        if not raw_products:
+                            page_error = "empty products list"
+                        else:
+                            page_error = (
+                                f"no new valid products "
+                                f"(duplicates={page_dups}, skipped={page_skipped})"
+                            )
 
                     pages_failed.append(
                         {"page": current_page, "error": page_error or "unknown error"}
@@ -737,6 +919,8 @@ class CatalogCrawler:
                 pages_failed=pages_failed,
                 total_results=total_results,
                 unique_products=unique_products,
+                totals_decreased=totals_decreased,
+                product_error_count=product_error_count,
             )
 
             result = CatalogRunResult(
@@ -753,9 +937,12 @@ class CatalogCrawler:
                 pages_fetched=pages_fetched,
                 pages_failed=pages_failed,
                 total_results=total_results,
+                totals_decreased=totals_decreased,
                 unique_products=unique_products,
                 duplicates=duplicates,
                 skipped=skipped,
+                product_error_count=product_error_count,
+                product_errors=product_errors,
                 stop_reason=stop_reason,
                 complete=complete,
                 snapshot_path=final_snapshot,
