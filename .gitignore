@@ -24,8 +24,10 @@ raw/
 reports/
 exports/
 
-# Generated dashboards
+# Generated dashboards and static sites
 /dashboard/*.html
+/site/
+/site-shots/
 
 # IDE
 .vscode/
@@ -33,4 +35,3 @@ exports/
 
 # Packaging
 *.egg-info/
-site/

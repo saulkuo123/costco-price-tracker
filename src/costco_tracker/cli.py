@@ -29,6 +29,7 @@ from .reporting import build_daily_report, write_report_json, write_report_markd
 from .scheduler import run_daily
 from .schema_guard import run_schema_drift_guard
 from .service import TrackerService
+from .site import build_site
 from .storage import SQLiteStore
 from .weekly_brief import generate_weekly_brief
 
@@ -94,6 +95,12 @@ def build_parser() -> argparse.ArgumentParser:
     db_events.add_argument("--days", type=int, default=7, help="查詢天數（含基準日）")
     db_events.add_argument("--type", choices=pricedb.EVENT_TYPES, help="事件類型")
     db_events.add_argument("--date", type=date.fromisoformat, help="基準日 YYYY-MM-DD（預設台北今天）")
+
+    site = sub.add_parser("build-site", help="建立好市多買物筆記靜態網站")
+    site.add_argument("--db", dest="price_db", help="價格資料庫路徑（預設 data/prices.db）")
+    site.add_argument("--out", default="site/", help="網站輸出目錄")
+    site.add_argument("--date", help="台北基準日 YYYY-MM-DD（預設最近抓取日）")
+    site.add_argument("--images", default="remote", help="圖片模式 remote 或 none")
 
     discover = sub.add_parser("discover", help="Discover Costco Taiwan category codes")
     discover.add_argument("--limit", type=int, default=80)
@@ -308,6 +315,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "build-site":
+        if _cmd_build_site(args):
+            sys.exit(1)
+        return
     if args.command == "crawl-all":
         exit_code = _cmd_crawl_all(parser, args)
         if exit_code != 0:
@@ -489,6 +500,30 @@ def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
         print(f"價格資料庫處理失敗：{exc}", file=sys.stderr)
         return 1
+
+
+def _cmd_build_site(args: argparse.Namespace) -> int:
+    try:
+        reference = None
+        if args.date is not None:
+            try:
+                reference = date.fromisoformat(args.date)
+                if reference.isoformat() != args.date:
+                    raise ValueError
+            except ValueError:
+                raise ValueError("基準日請使用有效的 YYYY-MM-DD 日期。") from None
+        result = build_site(
+            args.price_db or args.db or pricedb.DEFAULT_DB, args.out,
+            reference=reference, images=args.images,
+        )
+    except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
+        print(f"網站建立失敗：{exc}", file=sys.stderr)
+        return 1
+    if result.skipped_codes:
+        samples = "、".join(ascii(code) for code in result.skipped_codes[:5])
+        print(f"略過 {len(result.skipped_codes)} 個無效或重複品號：{samples}", file=sys.stderr)
+    print(f"網站建立完成，共 {result.products:,} 項商品。基準日 {result.reference}。")
+    return 0
 
 
 def _cmd_crawl(service: TrackerService, args: argparse.Namespace) -> None:

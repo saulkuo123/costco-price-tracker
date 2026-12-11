@@ -12,6 +12,7 @@ import stat
 import tempfile
 import time
 import zlib
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
@@ -840,6 +841,88 @@ class PriceDB:
         """
         return [_as_public_row(row) for row in self._conn.execute(sql)]
 
+    def site_calendar(self) -> list[dict[str, Any]]:
+        """Read crawl dates and identify runs with provable full membership.
+
+        Only codes whose first and last sightings bracket a run could have
+        been seen in it. When that upper bound equals the number of records,
+        every candidate was observed, even if its histories did not change.
+        """
+        sql = """
+            WITH edges AS (
+                SELECT first_seen_run AS run_no, COUNT(*) AS delta FROM products GROUP BY 1
+                UNION ALL
+                SELECT last_seen_run + 1, -COUNT(*) FROM products GROUP BY 1
+            ), deltas AS (
+                SELECT run_no, SUM(delta) AS delta FROM edges GROUP BY run_no
+            ), calendar AS (
+                SELECT runs.run_no, crawl_date, complete, unique_products,
+                       SUM(COALESCE(delta, 0)) OVER (ORDER BY runs.run_no) AS candidates
+                FROM runs LEFT JOIN deltas USING (run_no)
+            )
+            SELECT run_no, crawl_date, complete, unique_products = candidates AS full_membership
+            FROM calendar ORDER BY run_no
+        """
+        return [dict(row) for row in self._conn.execute(sql)]
+
+    def site_product_timeline(
+        self, code: str, run_dates: dict[int, str], full_membership: list[int],
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Return the last confirmed sighting per date and the delisting date.
+
+        History interval endpoints prove a sighting. Interior runs without
+        provable membership are ambiguous and contribute no chart points.
+        The supplied calendar ends at the site's reference date.
+        """
+        intervals = [
+            list(self._conn.execute(
+                f"SELECT * FROM {table} WHERE code = ? ORDER BY from_run", (code,),
+            ))
+            for table in _HISTORY_FIELDS
+        ]
+        if not intervals[0] or not run_dates:
+            return [], None
+        first, last = intervals[0][0]["from_run"], intervals[0][-1]["to_run"]
+        observed = set(full_membership[bisect_left(full_membership, first):bisect_right(full_membership, last)])
+        for history in intervals:
+            observed.update(row[key] for row in history for key in ("from_run", "to_run"))
+        observed_days = {run_dates[run]: run for run in sorted(observed) if run in run_dates}
+        listing = list(self._conn.execute(
+            """SELECT run_no, type FROM events
+               WHERE code = ? AND type IN ('disappeared', 'reappeared')
+                 AND run_no BETWEEN ? AND ? ORDER BY run_no""",
+            (code, first, next(reversed(run_dates))),
+        ))
+        breaks = [row["run_no"] for row in listing if row["type"] == "disappeared"]
+        delisted = run_dates[listing[-1]["run_no"]] if listing and listing[-1]["type"] == "disappeared" else None
+
+        cursors = [0] * len(intervals)
+        daily = []
+        previous_run = first
+        for day, run in observed_days.items():
+            point = {"date": day, "break_before": bisect_right(breaks, run) > bisect_right(breaks, previous_run)}
+            for i, (table, fields) in enumerate(_HISTORY_FIELDS.items()):
+                history = intervals[i]
+                while cursors[i] + 1 < len(history) and history[cursors[i] + 1]["from_run"] <= run:
+                    cursors[i] += 1
+                state = history[cursors[i]]
+                point.update((key, state[key]) for key in fields)
+            if point["hide_price"]:
+                for key in ("price", "base_price", "price_per_unit"):
+                    point[key] = None
+            daily.append(point)
+            previous_run = run
+        return daily, delisted
+
+    def site_promotion_periods(self, code: str, last_run: int) -> list[tuple[str, str]]:
+        """Return recorded promotion intervals through the selected run."""
+        return [tuple(row) for row in self._conn.execute(
+            """SELECT DISTINCT promo_start, promo_end FROM price_history
+               WHERE code = ? AND from_run <= ? AND promo_start IS NOT NULL AND promo_end IS NOT NULL
+               ORDER BY promo_start, promo_end""",
+            (code, last_run),
+        )]
+
     def product_history(self, code: str) -> dict[str, list[dict[str, Any]]]:
         """Return price, stock and rating intervals in observation order.
 
@@ -892,14 +975,33 @@ class PriceDB:
         """
         return [dict(row) for row in self._conn.execute(sql, params)]
 
-    def current_all_time_lows(self) -> list[dict[str, Any]]:
+    def current_all_time_lows(self, reference_date: date | None = None) -> list[dict[str, Any]]:
         """Return listed products strictly below any different observed price."""
+        if reference_date is not None:
+            sql = """
+                WITH cutoff AS (SELECT MAX(run_no) AS run_no FROM runs WHERE crawl_date <= ?)
+                SELECT p.code, current.price FROM products p CROSS JOIN cutoff
+                JOIN price_history current ON current.code = p.code
+                  AND current.from_run = (SELECT MAX(from_run) FROM price_history
+                                          WHERE code = p.code AND from_run <= cutoff.run_no)
+                WHERE COALESCE(current.hide_price, 0) = 0
+                  AND COALESCE((SELECT type FROM events
+                    WHERE code = p.code AND type IN ('disappeared', 'reappeared') AND run_no <= cutoff.run_no
+                    ORDER BY run_no DESC LIMIT 1), '') <> 'disappeared'
+                  AND current.price < (
+                    SELECT MIN(prior.price) FROM price_history prior
+                    WHERE prior.code = p.code AND prior.price <> current.price
+                      AND COALESCE(prior.hide_price, 0) = 0 AND prior.from_run <= cutoff.run_no
+                  )
+                ORDER BY p.code
+            """
+            return [dict(row) for row in self._conn.execute(sql, (reference_date.isoformat(),))]
         sql = f"""
             SELECT {_LATEST_COLUMNS}
             {_LATEST_FROM}
-            WHERE p.listed = 1 AND price.price < (
+            WHERE p.listed = 1 AND COALESCE(price.hide_price, 0) = 0 AND price.price < (
                 SELECT MIN(prior.price) FROM price_history prior
-                WHERE prior.code = p.code AND prior.price <> price.price
+                WHERE prior.code = p.code AND prior.price <> price.price AND COALESCE(prior.hide_price, 0) = 0
             )
             ORDER BY p.code
         """
