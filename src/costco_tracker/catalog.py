@@ -78,7 +78,10 @@ class CatalogRunResult:
     complete: bool
     snapshot_path: Path
     metadata_path: Path
+    total_results_min: int | None = None
+    total_results_max: int | None = None
     totals_decreased: bool = False
+    short_pages: list[dict[str, Any]] = field(default_factory=list)
     product_error_count: int = 0
     product_errors: list[dict[str, Any]] = field(default_factory=list)
 
@@ -96,7 +99,10 @@ class CatalogRunResult:
             "pages_expected": self.pages_expected,
             "pages_fetched": self.pages_fetched,
             "pages_failed": list(self.pages_failed),
+            "short_pages": list(self.short_pages),
             "total_results": self.total_results,
+            "total_results_min": self.total_results_min,
+            "total_results_max": self.total_results_max,
             "totals_decreased": self.totals_decreased,
             "unique_products": self.unique_products,
             "duplicates": self.duplicates,
@@ -471,6 +477,14 @@ def _header_get(headers: Any, key: str) -> Any:
     return None
 
 
+def _total_results_fell(largest_seen: int, reported: int) -> bool:
+    return reported * 100 < largest_seen * 99
+
+
+def _total_pages_fell(largest_seen: int, reported: int) -> bool:
+    return (largest_seen - reported > 1) and (reported * 100 < largest_seen * 99)
+
+
 def _compute_complete(
     *,
     stop_reason: str,
@@ -481,10 +495,13 @@ def _compute_complete(
     unique_products: int,
     totals_decreased: bool = False,
     product_error_count: int = 0,
+    short_pages: list[dict[str, Any]] | None = None,
 ) -> bool:
     if stop_reason != "completed":
         return False
     if totals_decreased:
+        return False
+    if short_pages:
         return False
     if product_error_count > 0:
         return False
@@ -627,7 +644,10 @@ class CatalogCrawler:
         pages_expected: int | None = None
         pages_fetched = 0
         pages_failed: list[dict[str, Any]] = []
+        short_pages: list[dict[str, Any]] = []
         total_results: int | None = None
+        total_results_min: int | None = None
+        total_results_max: int | None = None
         totals_decreased = False
         unique_products = 0
         duplicates = 0
@@ -653,6 +673,14 @@ class CatalogCrawler:
             if wait > 0:
                 self.sleep(wait)
             last_request_start = self.clock()
+
+        def schedule_backoff(attempt_idx: int) -> None:
+            nonlocal next_allowed_start
+            backoff = delay * (2 ** (attempt_idx + 1))
+            next_allowed_start = max(
+                (last_request_start or 0.0) + delay,
+                self.clock() + backoff,
+            )
 
         try:
             with gzip.open(tmp_snapshot, mode="wb") as gz_handle:
@@ -680,11 +708,18 @@ class CatalogCrawler:
                     payload: dict[str, Any] | None = None
                     page_error: str | None = None
                     abort_reason: str | None = None
+                    is_short_page = False
+                    last_short_payload: dict[str, Any] | None = None
+                    last_attempt_was_short = False
 
                     for attempt in range(MAX_ATTEMPTS):
                         if request_count >= req_cap:
                             abort_reason = "max_requests_reached"
-                            if page_error:
+                            if last_attempt_was_short and last_short_payload is not None:
+                                payload = last_short_payload
+                                is_short_page = True
+                                page_error = None
+                            elif page_error:
                                 page_error = (
                                     f"{page_error} (stopped: max_requests={req_cap} reached)"
                                 )
@@ -694,6 +729,7 @@ class CatalogCrawler:
 
                         wait_for_slot()
                         request_count += 1
+                        last_attempt_was_short = False
 
                         try:
                             resp = self.session.get(
@@ -708,11 +744,7 @@ class CatalogCrawler:
                         except requests.RequestException as exc:
                             page_error = _sanitize_error_text(f"{type(exc).__name__}: {exc}")
                             if attempt + 1 < MAX_ATTEMPTS:
-                                backoff = delay * (2 ** (attempt + 1))
-                                next_allowed_start = max(
-                                    (last_request_start or 0.0) + delay,
-                                    self.clock() + backoff,
-                                )
+                                schedule_backoff(attempt)
                                 continue
                             page_error = f"{page_error} (after {MAX_ATTEMPTS} attempts)"
                             break
@@ -778,11 +810,7 @@ class CatalogCrawler:
                         if 500 <= status < 600:
                             page_error = f"HTTP {status}"
                             if attempt + 1 < MAX_ATTEMPTS:
-                                backoff = delay * (2 ** (attempt + 1))
-                                next_allowed_start = max(
-                                    (last_request_start or 0.0) + delay,
-                                    self.clock() + backoff,
-                                )
+                                schedule_backoff(attempt)
                                 continue
                             page_error = f"HTTP {status} (after {MAX_ATTEMPTS} attempts)"
                             break
@@ -794,25 +822,71 @@ class CatalogCrawler:
                         try:
                             parsed_json = resp.json()
                         except (ValueError, json.JSONDecodeError) as exc:
-                            page_error = _sanitize_error_text(f"invalid JSON: {exc}")
+                            err = _sanitize_error_text(f"invalid JSON: {exc}")
+                            if attempt + 1 < MAX_ATTEMPTS:
+                                page_error = err
+                                schedule_backoff(attempt)
+                                continue
+                            page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
                             break
 
                         if not isinstance(parsed_json, dict) or not isinstance(
                             parsed_json.get("products"), list
                         ):
-                            page_error = "invalid JSON payload structure (missing products list)"
+                            err = "invalid JSON payload structure (missing products list)"
+                            if attempt + 1 < MAX_ATTEMPTS:
+                                page_error = err
+                                schedule_backoff(attempt)
+                                continue
+                            page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
                             break
 
                         pagination = parsed_json.get("pagination")
                         if not isinstance(pagination, dict):
-                            page_error = "invalid pagination (missing pagination object)"
+                            err = "invalid pagination (missing pagination object)"
+                            if attempt + 1 < MAX_ATTEMPTS:
+                                page_error = err
+                                schedule_backoff(attempt)
+                                continue
+                            page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
                             break
                         new_total_pages = _as_pos_int(pagination.get("totalPages"))
                         new_total_results = _as_pos_int(pagination.get("totalResults"))
                         if new_total_pages is None or new_total_results is None:
-                            page_error = (
+                            err = (
                                 "invalid pagination (totalPages and totalResults must be positive integers)"
                             )
+                            if attempt + 1 < MAX_ATTEMPTS:
+                                page_error = err
+                                schedule_backoff(attempt)
+                                continue
+                            page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
+                            break
+
+                        raw_products = parsed_json["products"]
+                        if not raw_products:
+                            if current_page >= new_total_pages:
+                                payload = parsed_json
+                                page_error = None
+                                break
+                            err = "empty products list"
+                            if attempt + 1 < MAX_ATTEMPTS:
+                                page_error = err
+                                schedule_backoff(attempt)
+                                continue
+                            page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
+                            break
+
+                        if current_page < new_total_pages - 1 and len(raw_products) < per_page:
+                            last_short_payload = parsed_json
+                            last_attempt_was_short = True
+                            if attempt + 1 < MAX_ATTEMPTS:
+                                page_error = f"short page ({len(raw_products)}/{per_page} products)"
+                                schedule_backoff(attempt)
+                                continue
+                            payload = parsed_json
+                            is_short_page = True
+                            page_error = None
                             break
 
                         payload = parsed_json
@@ -824,17 +898,40 @@ class CatalogCrawler:
                         new_total_pages = pagination["totalPages"]
                         new_total_results = pagination["totalResults"]
 
-                        if pages_expected is not None and new_total_pages < pages_expected:
-                            totals_decreased = True
-                        else:
+                        if pages_expected is None:
                             pages_expected = new_total_pages
-
-                        if total_results is not None and new_total_results < total_results:
+                        elif new_total_pages > pages_expected:
+                            pages_expected = new_total_pages
+                        elif _total_pages_fell(pages_expected, new_total_pages):
                             totals_decreased = True
-                        else:
+
+                        if total_results_min is None or new_total_results < total_results_min:
+                            total_results_min = new_total_results
+                        if total_results_max is None or new_total_results > total_results_max:
+                            total_results_max = new_total_results
+
+                        if total_results is None:
                             total_results = new_total_results
+                        elif new_total_results > total_results:
+                            total_results = new_total_results
+                        elif _total_results_fell(total_results, new_total_results):
+                            totals_decreased = True
 
                         raw_products = payload["products"]
+                        if is_short_page:
+                            short_pages.append(
+                                {"page": current_page, "product_count": len(raw_products)}
+                            )
+
+                        if not raw_products and current_page >= new_total_pages:
+                            consecutive_failures = 0
+                            pages_fetched += 1
+                            if abort_reason is not None:
+                                stop_reason = abort_reason
+                                break
+                            current_page += 1
+                            continue
+
                         page_new = 0
                         page_dups = 0
                         page_skipped = 0
@@ -854,7 +951,6 @@ class CatalogCrawler:
                                 encoded_line = (
                                     json.dumps(record, ensure_ascii=False) + "\n"
                                 ).encode("utf-8")
-                                gz_handle.write(encoded_line)
                             except Exception as exc:
                                 skipped += 1
                                 page_skipped += 1
@@ -877,6 +973,7 @@ class CatalogCrawler:
                                     )
                                 continue
 
+                            gz_handle.write(encoded_line)
                             seen_codes.add(code)
                             unique_products += 1
                             page_new += 1
@@ -884,6 +981,9 @@ class CatalogCrawler:
                         if page_new > 0:
                             consecutive_failures = 0
                             pages_fetched += 1
+                            if abort_reason is not None:
+                                stop_reason = abort_reason
+                                break
                             current_page += 1
                             continue
 
@@ -921,6 +1021,7 @@ class CatalogCrawler:
                 unique_products=unique_products,
                 totals_decreased=totals_decreased,
                 product_error_count=product_error_count,
+                short_pages=short_pages,
             )
 
             result = CatalogRunResult(
@@ -936,7 +1037,10 @@ class CatalogCrawler:
                 pages_expected=pages_expected,
                 pages_fetched=pages_fetched,
                 pages_failed=pages_failed,
+                short_pages=short_pages,
                 total_results=total_results,
+                total_results_min=total_results_min,
+                total_results_max=total_results_max,
                 totals_decreased=totals_decreased,
                 unique_products=unique_products,
                 duplicates=duplicates,
@@ -976,6 +1080,37 @@ def format_zh_summary(result: CatalogRunResult) -> str:
             f"重複 {result.duplicates}，略過 {result.skipped}"
         ),
         f"停止原因：{result.stop_reason}",
-        f"輸出檔案：{result.snapshot_path}",
     ]
+    if not result.complete:
+        reasons: list[str] = []
+        if result.stop_reason != "completed":
+            reasons.append(f"提前停止（{result.stop_reason}）")
+        if result.totals_decreased:
+            if (
+                result.total_results_min is not None
+                and result.total_results_max is not None
+                and result.total_results_min < result.total_results_max
+            ):
+                reasons.append(
+                    f"總數下降（最低 {result.total_results_min} / 最高 {result.total_results_max}）"
+                )
+            else:
+                reasons.append("總數下降")
+        if result.short_pages:
+            reasons.append(f"短頁 {len(result.short_pages)} 頁")
+        if result.product_error_count > 0:
+            reasons.append(f"商品錯誤 {result.product_error_count} 筆")
+        if result.pages_failed:
+            reasons.append(f"頁面失敗 {len(result.pages_failed)} 頁")
+        if result.pages_expected is None or result.pages_expected <= 0:
+            reasons.append("缺少預期總頁數")
+        elif result.pages_fetched < result.pages_expected:
+            reasons.append(f"抓取頁數不足（{result.pages_fetched}/{result.pages_expected}）")
+        if result.total_results is None or result.total_results <= 0:
+            reasons.append("缺少商品總數")
+        elif result.unique_products * 100 < result.total_results * 99:
+            reasons.append(f"商品數未達 99%（{result.unique_products}/{result.total_results}）")
+        reason_text = "、".join(reasons) if reasons else "未知"
+        lines.append(f"不完整原因：{reason_text}")
+    lines.append(f"輸出檔案：{result.snapshot_path}")
     return "\n".join(lines)

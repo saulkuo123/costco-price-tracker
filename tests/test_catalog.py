@@ -17,9 +17,13 @@ from costco_tracker.catalog import (
     CATALOG_ENDPOINT,
     TAIPEI_TZ,
     CatalogCrawler,
+    CatalogRunResult,
     _compute_complete,
+    _total_pages_fell,
+    _total_results_fell,
     convert_utc_to_taipei_iso,
     extract_category_path,
+    format_zh_summary,
     parse_catalog_product,
     parse_image_url,
     parse_product_url,
@@ -281,7 +285,7 @@ def test_paging_to_end_and_refreshing_pagination_mid_run(tmp_path: Path) -> None
 
     session = FakeSession(handler, clock)
     crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
-    result = crawler.crawl(tmp_path, sort="price-asc")
+    result = crawler.crawl(tmp_path, sort="price-asc", page_size=2)
 
     assert result.complete is True
     assert result.stop_reason == "completed"
@@ -338,7 +342,7 @@ def test_minimum_spacing_enforced_across_pages_and_retries(tmp_path: Path) -> No
     # Simulate each request taking 0.3s
     session = FakeSession(handler, clock, request_duration=0.3)
     crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
-    result = crawler.crawl(tmp_path, delay_seconds=2.0)
+    result = crawler.crawl(tmp_path, delay_seconds=2.0, page_size=1)
 
     assert result.complete is True
     assert result.request_count == 4
@@ -368,7 +372,7 @@ def test_max_requests_hard_cap_includes_retries(tmp_path: Path) -> None:
 
     session = FakeSession(handler, clock)
     crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
-    result = crawler.crawl(tmp_path, max_requests=3)
+    result = crawler.crawl(tmp_path, max_requests=3, page_size=1)
 
     assert result.request_count == 3
     assert len(session.calls) == 3
@@ -394,7 +398,7 @@ def test_403_stops_run_immediately_without_retry(tmp_path: Path) -> None:
 
     session = FakeSession(handler, clock)
     crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
-    result = crawler.crawl(tmp_path)
+    result = crawler.crawl(tmp_path, page_size=1)
 
     assert result.request_count == 2
     assert result.stop_reason == "http_403"
@@ -567,7 +571,7 @@ def test_redirect_refused_and_counted_as_page_failure(tmp_path: Path) -> None:
 
     session = FakeSession(handler, clock)
     crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
-    result = crawler.crawl(tmp_path)
+    result = crawler.crawl(tmp_path, page_size=1)
 
     assert result.request_count == 2  # Redirect is NOT retried
     assert result.pages_fetched == 1
@@ -592,7 +596,7 @@ def test_duplicates_kept_once_and_counted(tmp_path: Path) -> None:
 
     session = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages[p["currentPage"]]), clock)
     crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
-    result = crawler.crawl(tmp_path)
+    result = crawler.crawl(tmp_path, page_size=2)
 
     assert result.unique_products == 3
     assert result.duplicates == 1
@@ -937,7 +941,7 @@ def test_connection_error_retries_three_times_then_continues(tmp_path: Path) -> 
 
     session = FakeSession(handler, clock)
     crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
-    result = crawler.crawl(tmp_path)
+    result = crawler.crawl(tmp_path, page_size=1)
 
     assert result.request_count == 5  # 1 (p0) + 3 (p1 retries) + 1 (p2)
     assert result.pages_fetched == 2
@@ -1518,3 +1522,627 @@ def test_strict_url_and_image_url_validation() -> None:
 def test_default_session_disables_trust_env() -> None:
     crawler = CatalogCrawler()
     assert crawler.session.trust_env is False
+
+
+# === Step 3b item 1: totals fall tolerance, min/max recording, trailing empty pages ===
+
+
+def test_total_results_fall_boundary_and_min_max_recording(tmp_path: Path) -> None:
+    # Exact 99% integer boundary: 100 -> 99 is acceptable (99*100 >= 100*99)
+    clock = FakeClock()
+    pages_ok = {
+        0: {
+            "pagination": {"totalPages": 2, "totalResults": 100},
+            "products": [_make_product(f"A{i}") for i in range(50)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 99},
+            "products": [_make_product(f"A{i}") for i in range(50, 100)],
+        },
+    }
+    session_ok = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_ok[p["currentPage"]]), clock)
+    crawler_ok = CatalogCrawler(session=session_ok, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=1))
+    res_ok = crawler_ok.crawl(tmp_path, page_size=50)
+
+    assert res_ok.complete is True
+    assert res_ok.totals_decreased is False
+    assert res_ok.total_results == 100
+    assert res_ok.total_results_min == 99
+    assert res_ok.total_results_max == 100
+    meta_ok = json.loads(res_ok.metadata_path.read_text(encoding="utf-8"))
+    assert meta_ok["total_results"] == 100
+    assert meta_ok["total_results_min"] == 99
+    assert meta_ok["total_results_max"] == 100
+
+    # Just below 99%: 100 -> 98 makes the run incomplete (98*100 < 100*99)
+    pages_low = {
+        0: {
+            "pagination": {"totalPages": 2, "totalResults": 100},
+            "products": [_make_product(f"B{i}") for i in range(50)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 98},
+            "products": [_make_product(f"B{i}") for i in range(50, 100)],
+        },
+    }
+    session_low = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_low[p["currentPage"]]), clock)
+    crawler_low = CatalogCrawler(session=session_low, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=2))
+    res_low = crawler_low.crawl(tmp_path, page_size=50)
+
+    assert res_low.complete is False
+    assert res_low.totals_decreased is True
+    assert res_low.total_results == 100
+    assert res_low.total_results_min == 98
+    assert res_low.total_results_max == 100
+    meta_low = json.loads(res_low.metadata_path.read_text(encoding="utf-8"))
+    assert meta_low["total_results_min"] == 98
+    assert meta_low["total_results_max"] == 100
+
+    # Non-integer 99% boundary (150 * 0.99 = 148.5): 149 passes, 148 fails
+    pages_149 = {
+        0: {
+            "pagination": {"totalPages": 2, "totalResults": 150},
+            "products": [_make_product(f"C{i}") for i in range(75)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 149},
+            "products": [_make_product(f"C{i}") for i in range(75, 150)],
+        },
+    }
+    session_149 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_149[p["currentPage"]]), clock)
+    crawler_149 = CatalogCrawler(session=session_149, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=3))
+    res_149 = crawler_149.crawl(tmp_path, page_size=75)
+    assert res_149.complete is True
+    assert res_149.totals_decreased is False
+
+    pages_148 = {
+        0: {
+            "pagination": {"totalPages": 2, "totalResults": 150},
+            "products": [_make_product(f"D{i}") for i in range(75)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 148},
+            "products": [_make_product(f"D{i}") for i in range(75, 150)],
+        },
+    }
+    session_148 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_148[p["currentPage"]]), clock)
+    crawler_148 = CatalogCrawler(session=session_148, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=4))
+    res_148 = crawler_148.crawl(tmp_path, page_size=75)
+    assert res_148.complete is False
+    assert res_148.totals_decreased is True
+
+
+def test_total_pages_fall_one_page_ok_and_more_than_one_page_incomplete(tmp_path: Path) -> None:
+    clock = FakeClock()
+
+    # totalResults stays constant at 200; totalPages drops by 1 (3 -> 2) -> still complete
+    pages_drop1 = {
+        0: {
+            "pagination": {"totalPages": 3, "totalResults": 200},
+            "products": [_make_product(f"P{i}") for i in range(100)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [_make_product(f"P{i}") for i in range(100, 200)],
+        },
+        2: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [],
+        },
+    }
+    s1 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_drop1[p["currentPage"]]), clock)
+    c1 = CatalogCrawler(session=s1, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=1))
+    r1 = c1.crawl(tmp_path, page_size=100)
+
+    assert r1.pages_expected == 3
+    assert r1.pages_fetched == 3
+    assert r1.pages_failed == []
+    assert r1.totals_decreased is False
+    assert r1.complete is True
+
+    # totalResults stays constant at 200; totalPages drops by 2 (4 -> 2) -> incomplete
+    pages_drop2 = {
+        0: {
+            "pagination": {"totalPages": 4, "totalResults": 200},
+            "products": [_make_product(f"Q{i}") for i in range(100)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [_make_product(f"Q{i}") for i in range(100, 200)],
+        },
+        2: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [],
+        },
+        3: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [],
+        },
+    }
+    s2 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_drop2[p["currentPage"]]), clock)
+    c2 = CatalogCrawler(session=s2, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=2))
+    r2 = c2.crawl(tmp_path, page_size=100)
+
+    assert r2.pages_expected == 4
+    assert r2.pages_fetched == 4
+    assert r2.pages_failed == []
+    assert r2.totals_decreased is True
+    assert r2.complete is False
+
+
+def test_trailing_empty_page_acceptable_at_or_beyond_reported_total_pages_only(tmp_path: Path) -> None:
+    clock = FakeClock()
+
+    # Legitimate shrink: 201 -> 200, totalPages 3 -> 2; page 2 is empty and 2 >= 2 (same response's totalPages)
+    pages_ok = {
+        0: {
+            "pagination": {"totalPages": 3, "totalResults": 201},
+            "products": [_make_product(f"E{i}") for i in range(100)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [_make_product(f"E{i}") for i in range(100, 200)],
+        },
+        2: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [],
+        },
+    }
+    s1 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_ok[p["currentPage"]]), clock)
+    c1 = CatalogCrawler(session=s1, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=1))
+    r1 = c1.crawl(tmp_path, page_size=100)
+
+    assert r1.request_count == 3  # acceptable trailing empty page is NOT retried
+    assert r1.pages_expected == 3
+    assert r1.pages_fetched == 3
+    assert r1.pages_failed == []
+    assert r1.total_results == 201
+    assert r1.total_results_min == 200
+    assert r1.total_results_max == 201
+    assert r1.complete is True
+
+    # Empty page BEFORE the same response's reported totalPages (page 1 < totalPages 2) stays a failure
+    pages_bad = {
+        0: {
+            "pagination": {"totalPages": 3, "totalResults": 201},
+            "products": [_make_product(f"F{i}") for i in range(100)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [],
+        },
+        2: {
+            "pagination": {"totalPages": 2, "totalResults": 200},
+            "products": [_make_product(f"F{i}") for i in range(100, 200)],
+        },
+    }
+    s2 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_bad[p["currentPage"]]), clock)
+    c2 = CatalogCrawler(session=s2, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=2))
+    r2 = c2.crawl(tmp_path, page_size=100)
+
+    assert [f["page"] for f in r2.pages_failed] == [1]
+    assert r2.complete is False
+
+    # Largest totalResults still governs the 99% product rule after a legitimate shrink:
+    # 102 -> 101 is >= 99% (101*100 >= 102*99), but 100 unique products < 99% of largest 102 (10000 < 10098)
+    pages_largest_rule = {
+        0: {
+            "pagination": {"totalPages": 3, "totalResults": 102},
+            "products": [_make_product(f"G{i}") for i in range(50)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 101},
+            "products": [_make_product(f"G{i}") for i in range(50, 100)],
+        },
+        2: {
+            "pagination": {"totalPages": 2, "totalResults": 101},
+            "products": [],
+        },
+    }
+    s3 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_largest_rule[p["currentPage"]]), clock)
+    c3 = CatalogCrawler(session=s3, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=3))
+    r3 = c3.crawl(tmp_path, page_size=50)
+
+    assert r3.totals_decreased is False
+    assert r3.total_results == 102
+    assert r3.total_results_min == 101
+    assert r3.total_results_max == 102
+    assert r3.unique_products == 100
+    assert r3.complete is False
+
+
+# === Step 3b item 2: short non-final pages ===
+
+
+def test_short_non_final_page_retries_and_recovers(tmp_path: Path) -> None:
+    clock = FakeClock(start=0.0)
+    p0_hits = {"n": 0}
+
+    def handler(url: str, params: dict[str, Any], timeout: float | None, allow_redirects: bool):
+        if params["currentPage"] == 0:
+            p0_hits["n"] += 1
+            if p0_hits["n"] == 1:
+                return FakeResponse(
+                    json_data={
+                        "pagination": {"totalPages": 2, "totalResults": 6},
+                        "products": [_make_product("S0"), _make_product("S1")],
+                    }
+                )
+            return FakeResponse(
+                json_data={
+                    "pagination": {"totalPages": 2, "totalResults": 6},
+                    "products": [_make_product(f"S{i}") for i in range(4)],
+                }
+            )
+        return FakeResponse(
+            json_data={
+                "pagination": {"totalPages": 2, "totalResults": 6},
+                "products": [_make_product("S4"), _make_product("S5")],
+            }
+        )
+
+    session = FakeSession(handler, clock)
+    crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
+    result = crawler.crawl(tmp_path, page_size=4)
+
+    assert result.request_count == 3
+    assert result.complete is True
+    assert result.short_pages == []
+    assert result.unique_products == 6
+    assert result.duplicates == 0
+    starts = [c["started_at"] for c in session.calls]
+    assert all(starts[i] - starts[i - 1] >= 1.5 - 1e-9 for i in range(1, len(starts)))
+
+
+def test_persistent_short_page_keeps_products_records_in_run_json_and_marks_incomplete(tmp_path: Path) -> None:
+    clock = FakeClock(start=0.0)
+
+    def handler(url: str, params: dict[str, Any], timeout: float | None, allow_redirects: bool):
+        if params["currentPage"] == 0:
+            return FakeResponse(
+                json_data={
+                    "pagination": {"totalPages": 2, "totalResults": 6},
+                    "products": [_make_product("S0"), _make_product("S1"), _make_product("S2")],
+                }
+            )
+        return FakeResponse(
+            json_data={
+                "pagination": {"totalPages": 2, "totalResults": 6},
+                "products": [_make_product("S3"), _make_product("S4"), _make_product("S5")],
+            }
+        )
+
+    session = FakeSession(handler, clock)
+    crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now(second=1))
+    result = crawler.crawl(tmp_path, page_size=4)
+
+    assert result.request_count == 4  # 3 attempts for short page 0 + 1 for final page 1
+    assert result.pages_fetched == 2
+    assert result.pages_failed == []
+    assert result.unique_products == 6
+    assert result.duplicates == 0
+    assert result.short_pages == [{"page": 0, "product_count": 3}]
+    assert result.complete is False
+
+    meta = json.loads(result.metadata_path.read_text(encoding="utf-8"))
+    assert meta["short_pages"] == [{"page": 0, "product_count": 3}]
+    assert meta["complete"] is False
+    assert len(_read_jsonl_gz(result.snapshot_path)) == 6
+    starts = [c["started_at"] for c in session.calls]
+    assert all(starts[i] - starts[i - 1] >= 1.5 - 1e-9 for i in range(1, len(starts)))
+
+    # Short page retries also obey max_requests hard cap and keep received products
+    clock2 = FakeClock(start=0.0)
+    session2 = FakeSession(handler, clock2)
+    crawler2 = CatalogCrawler(session=session2, clock=clock2, sleep=clock2.sleep, now_fn=_fixed_taipei_now(second=2))
+    res_capped = crawler2.crawl(tmp_path, page_size=4, max_requests=2)
+    assert res_capped.request_count == 2
+    assert res_capped.stop_reason == "max_requests_reached"
+    assert res_capped.unique_products == 3
+    assert res_capped.short_pages == [{"page": 0, "product_count": 3}]
+    assert res_capped.complete is False
+
+
+def test_short_page_uses_responses_own_total_pages_and_compute_complete_guard(tmp_path: Path) -> None:
+    # 1) Page 1 has totalPages=2 (so page 1 IS final by its own response) even though pages_expected=3:
+    #    must NOT be treated as a short page or retried.
+    clock1 = FakeClock(start=0.0)
+    pages_shrink = {
+        0: {
+            "pagination": {"totalPages": 3, "totalResults": 100},
+            "products": [_make_product(f"A{i}") for i in range(50)],
+        },
+        1: {
+            "pagination": {"totalPages": 2, "totalResults": 100},
+            "products": [_make_product(f"A{i}") for i in range(50, 99)],  # 49 < 50, but final by totalPages=2
+        },
+        2: {
+            "pagination": {"totalPages": 2, "totalResults": 100},
+            "products": [],
+        },
+    }
+    s1 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_shrink[p["currentPage"]]), clock1)
+    c1 = CatalogCrawler(session=s1, clock=clock1, sleep=clock1.sleep, now_fn=_fixed_taipei_now(second=1))
+    r1 = c1.crawl(tmp_path, page_size=50)
+    assert r1.request_count == 3
+    assert r1.short_pages == []
+    assert r1.complete is True
+
+    # 2) Page 1 grows totalPages from 2 -> 3, so page 1 IS before the last page by its own response:
+    #    with 3 < 4 products it MUST be retried and marked short.
+    clock2 = FakeClock(start=0.0)
+    pages_grow = {
+        0: {
+            "pagination": {"totalPages": 2, "totalResults": 8},
+            "products": [_make_product(f"B{i}") for i in range(4)],
+        },
+        1: {
+            "pagination": {"totalPages": 3, "totalResults": 10},
+            "products": [_make_product(f"B{i}") for i in range(4, 7)],  # 3 < 4 and page 1 < 3 - 1
+        },
+        2: {
+            "pagination": {"totalPages": 3, "totalResults": 10},
+            "products": [_make_product(f"B{i}") for i in range(7, 10)],
+        },
+    }
+    s2 = FakeSession(lambda u, p, t, r: FakeResponse(json_data=pages_grow[p["currentPage"]]), clock2)
+    c2 = CatalogCrawler(session=s2, clock=clock2, sleep=clock2.sleep, now_fn=_fixed_taipei_now(second=2))
+    r2 = c2.crawl(tmp_path, page_size=4)
+    assert r2.request_count == 5  # 1 (p0) + 3 (p1 short retries) + 1 (p2)
+    assert r2.short_pages == [{"page": 1, "product_count": 3}]
+    assert r2.complete is False
+
+    # 3) Direct boundary checks for integer helpers and _compute_complete short_pages guard
+    assert _total_results_fell(100, 99) is False
+    assert _total_results_fell(100, 98) is True
+    assert _total_results_fell(10053, 9953) is False
+    assert _total_results_fell(10053, 9952) is True
+    assert _total_pages_fell(3, 2) is False
+    assert _total_pages_fell(101, 100) is False
+    assert _total_pages_fell(101, 99) is True
+    assert _total_pages_fell(200, 198) is False
+    assert _total_pages_fell(200, 197) is True
+    assert (
+        _compute_complete(
+            stop_reason="completed",
+            pages_expected=2,
+            pages_fetched=2,
+            pages_failed=[],
+            total_results=100,
+            unique_products=100,
+            short_pages=[{"page": 0, "product_count": 50}],
+        )
+        is False
+    )
+
+
+# === Step 3b item 3: OSError on write aborts run and leaves no files ===
+
+
+def test_oserror_while_writing_aborts_run_and_leaves_no_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_write = gzip.GzipFile.write
+    writes = {"n": 0}
+
+    def failing_write(self: gzip.GzipFile, data: Any) -> int:
+        writes["n"] += 1
+        if writes["n"] == 2:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_write(self, data)
+
+    monkeypatch.setattr(gzip.GzipFile, "write", failing_write)
+
+    clock = FakeClock()
+    session = FakeSession(
+        lambda u, p, t, r: FakeResponse(
+            json_data={
+                "pagination": {"totalPages": 1, "totalResults": 3},
+                "products": [_make_product("W0"), _make_product("W1"), _make_product("W2")],
+            }
+        ),
+        clock,
+    )
+    crawler = CatalogCrawler(session=session, clock=clock, sleep=clock.sleep, now_fn=_fixed_taipei_now())
+
+    with pytest.raises(OSError, match="No space left on device"):
+        crawler.crawl(tmp_path)
+
+    # No finished-looking files and no leftover temp files
+    assert list(tmp_path.iterdir()) == []
+
+
+# === Step 3b item 4: retry 200 invalid JSON, invalid pagination, unexpectedly empty page ===
+
+
+def test_retry_200_invalid_json_invalid_pagination_and_unexpectedly_empty_page(tmp_path: Path) -> None:
+    # 1) Invalid JSON recovers on attempt 3
+    clock1 = FakeClock(start=0.0)
+    hits1 = {"n": 0}
+
+    def handler_json(url: str, params: dict[str, Any], timeout: float | None, allow_redirects: bool):
+        hits1["n"] += 1
+        if hits1["n"] <= 2:
+            return FakeResponse(json_error=json.JSONDecodeError("bad json", "{", 1))
+        return FakeResponse(
+            json_data={"pagination": {"totalPages": 1, "totalResults": 1}, "products": [_make_product("J1")]}
+        )
+
+    s1 = FakeSession(handler_json, clock1)
+    c1 = CatalogCrawler(session=s1, clock=clock1, sleep=clock1.sleep, now_fn=_fixed_taipei_now(second=1))
+    r1 = c1.crawl(tmp_path)
+    assert r1.complete is True
+    assert r1.request_count == 3
+    starts1 = [c["started_at"] for c in s1.calls]
+    assert all(starts1[i] - starts1[i - 1] >= 1.5 - 1e-9 for i in range(1, len(starts1)))
+
+    # 2) Invalid pagination recovers on attempt 2
+    clock2 = FakeClock(start=0.0)
+    hits2 = {"n": 0}
+
+    def handler_pag(url: str, params: dict[str, Any], timeout: float | None, allow_redirects: bool):
+        hits2["n"] += 1
+        if hits2["n"] == 1:
+            return FakeResponse(json_data={"pagination": {"totalPages": 0, "totalResults": 1}, "products": []})
+        return FakeResponse(
+            json_data={"pagination": {"totalPages": 1, "totalResults": 1}, "products": [_make_product("P1")]}
+        )
+
+    s2 = FakeSession(handler_pag, clock2)
+    c2 = CatalogCrawler(session=s2, clock=clock2, sleep=clock2.sleep, now_fn=_fixed_taipei_now(second=2))
+    r2 = c2.crawl(tmp_path)
+    assert r2.complete is True
+    assert r2.request_count == 2
+    assert s2.calls[1]["started_at"] - s2.calls[0]["started_at"] >= 1.5 - 1e-9
+
+    # 3) Unexpectedly empty page recovers on attempt 2
+    clock3 = FakeClock(start=0.0)
+    hits3 = {"n": 0}
+
+    def handler_empty(url: str, params: dict[str, Any], timeout: float | None, allow_redirects: bool):
+        hits3["n"] += 1
+        if hits3["n"] == 1:
+            return FakeResponse(json_data={"pagination": {"totalPages": 1, "totalResults": 1}, "products": []})
+        return FakeResponse(
+            json_data={"pagination": {"totalPages": 1, "totalResults": 1}, "products": [_make_product("E1")]}
+        )
+
+    s3 = FakeSession(handler_empty, clock3)
+    c3 = CatalogCrawler(session=s3, clock=clock3, sleep=clock3.sleep, now_fn=_fixed_taipei_now(second=3))
+    r3 = c3.crawl(tmp_path)
+    assert r3.complete is True
+    assert r3.request_count == 2
+    assert s3.calls[1]["started_at"] - s3.calls[0]["started_at"] >= 1.5 - 1e-9
+
+    # 4) Retrying invalid JSON respects max_requests hard cap
+    clock4 = FakeClock(start=0.0)
+    s4 = FakeSession(
+        lambda u, p, t, r: FakeResponse(json_error=json.JSONDecodeError("bad json", "{", 1)),
+        clock4,
+    )
+    c4 = CatalogCrawler(session=s4, clock=clock4, sleep=clock4.sleep, now_fn=_fixed_taipei_now(second=4))
+    r4 = c4.crawl(tmp_path, max_requests=2)
+    assert r4.request_count == 2
+    assert r4.stop_reason == "max_requests_reached"
+    assert r4.complete is False
+
+    # 5) Persistent invalid pagination and unexpectedly empty page each retry 3 times then fail
+    clock5 = FakeClock(start=0.0)
+
+    def handler_exhaust(url: str, params: dict[str, Any], timeout: float | None, allow_redirects: bool):
+        page = params["currentPage"]
+        if page == 0:
+            return FakeResponse(
+                json_data={"pagination": {"totalPages": 3, "totalResults": 3}, "products": [_make_product("X0")]}
+            )
+        if page == 1:
+            return FakeResponse(json_data={"pagination": None, "products": []})
+        return FakeResponse(
+            json_data={"pagination": {"totalPages": 3, "totalResults": 3}, "products": []}
+        )
+
+    s5 = FakeSession(handler_exhaust, clock5)
+    c5 = CatalogCrawler(session=s5, clock=clock5, sleep=clock5.sleep, now_fn=_fixed_taipei_now(second=5))
+    r5 = c5.crawl(tmp_path, page_size=1)
+    assert r5.request_count == 7  # 1 (p0) + 3 (p1 invalid pagination) + 3 (p2 unexpectedly empty)
+    assert len(r5.pages_failed) == 2
+    assert r5.pages_failed[0]["page"] == 1
+    assert "3 attempts" in r5.pages_failed[0]["error"]
+    assert r5.pages_failed[1]["page"] == 2
+    assert "empty products list" in r5.pages_failed[1]["error"]
+    assert "3 attempts" in r5.pages_failed[1]["error"]
+    assert r5.complete is False
+
+
+# === Step 3b item 5: format_zh_summary explains why run is incomplete ===
+
+
+def test_format_zh_summary_explains_incomplete_reasons(tmp_path: Path) -> None:
+    base_kwargs: dict[str, Any] = dict(
+        run_id="20261211T203000",
+        started_at="2026-12-11T20:30:00+08:00",
+        finished_at="2026-12-11T20:35:00+08:00",
+        sort="relevance",
+        page_size=100,
+        delay_seconds=1.5,
+        max_requests=150,
+        max_pages=None,
+        request_count=3,
+        pages_expected=3,
+        pages_fetched=3,
+        pages_failed=[],
+        total_results=300,
+        total_results_min=300,
+        total_results_max=300,
+        unique_products=300,
+        duplicates=0,
+        skipped=0,
+        stop_reason="completed",
+        complete=True,
+        snapshot_path=tmp_path / "20261211T203000.jsonl.gz",
+        metadata_path=tmp_path / "20261211T203000.run.json",
+    )
+
+    ok_text = format_zh_summary(CatalogRunResult(**base_kwargs))
+    assert "完整" in ok_text
+    assert "不完整原因" not in ok_text
+
+    # Totals fell
+    fell_text = format_zh_summary(
+        CatalogRunResult(
+            **{
+                **base_kwargs,
+                "complete": False,
+                "totals_decreased": True,
+                "total_results_min": 250,
+                "total_results_max": 300,
+            }
+        )
+    )
+    assert "不完整" in fell_text
+    assert "不完整原因" in fell_text
+    assert "總數下降" in fell_text
+
+    # Short pages
+    short_text = format_zh_summary(
+        CatalogRunResult(
+            **{
+                **base_kwargs,
+                "complete": False,
+                "short_pages": [{"page": 1, "product_count": 42}],
+            }
+        )
+    )
+    assert "不完整原因" in short_text
+    assert "短頁" in short_text
+
+    # Product errors
+    err_text = format_zh_summary(
+        CatalogRunResult(
+            **{
+                **base_kwargs,
+                "complete": False,
+                "product_error_count": 2,
+                "product_errors": [{"page": 0, "code": "X1", "error": "ValueError: bad"}],
+            }
+        )
+    )
+    assert "不完整原因" in err_text
+    assert "商品錯誤" in err_text
+
+    # Combined reasons
+    combined_text = format_zh_summary(
+        CatalogRunResult(
+            **{
+                **base_kwargs,
+                "complete": False,
+                "totals_decreased": True,
+                "total_results_min": 250,
+                "short_pages": [{"page": 1, "product_count": 42}],
+                "product_error_count": 1,
+            }
+        )
+    )
+    assert "總數下降" in combined_text
+    assert "短頁" in combined_text
+    assert "商品錯誤" in combined_text
