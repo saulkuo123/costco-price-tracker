@@ -90,8 +90,15 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--db", dest="price_db", help="價格資料庫路徑（預設 data/prices.db）")
     for command in (db_ingest, db_rebuild):
         command.add_argument("--snapshots", default=pricedb.DEFAULT_SNAPSHOTS, help="快照目錄")
+    db_ingest.add_argument("--accept-mass-absence", metavar="RUN_ID", help="確認指定批次的大量下架或較小缺席基準")
     db_rebuild.add_argument("--allow-skipped", action="store_true", help="略過無效的快照後仍發布")
-    db_rebuild.add_argument("--force", action="store_true", help="允許移除來源中缺少的已入庫批次")
+    db_rebuild.add_argument(
+        "--restore-approvals-from-db", action="store_true", help="從原資料庫還原缺少的下架核准紀錄",
+    )
+    db_rebuild.add_argument(
+        "--force", action="store_true",
+        help="允許移除來源缺少的已入庫批次，或取代無本專案識別碼的毀損 SQLite",
+    )
     db_events.add_argument("--days", type=int, default=7, help="查詢天數（含基準日）")
     db_events.add_argument("--type", choices=pricedb.EVENT_TYPES, help="事件類型")
     db_events.add_argument("--date", type=date.fromisoformat, help="基準日 YYYY-MM-DD（預設台北今天）")
@@ -458,15 +465,32 @@ _PRICE_EVENT_LABELS = {
 }
 
 
-def _print_price_ingest_result(prefix: str, result: pricedb.IngestResult) -> int:
-    for message in (*result.skipped, *result.refused, *result.warnings):
+def _print_price_ingest_result(
+    prefix: str, result: pricedb.IngestResult, *, fail_on_deferred: bool = False,
+) -> int:
+    for message in (*result.skipped, *result.refused, *result.warnings, *result.absence_warnings.values()):
         print(message, file=sys.stderr)
+    accepted = ""
+    if result.accepted_absence is not None:
+        accepted = f"已確認 {result.accepted_absence} 件商品下架（批次 {result.accepted_run_id}）。"
+    if result.accepted_baseline is not None:
+        if result.accepted_date is not None:
+            accepted = f"將發布 {result.accepted_absence} 件商品下架，事件日期為 {result.accepted_date}。"
+        accepted = f"已採用 {result.accepted_baseline} 為新的缺席基準。{accepted}"
+    restored = ""
+    if result.restored_approvals:
+        restored = f"已從資料庫還原 {result.restored_approvals} 筆核准紀錄。"
+        if result.restored_approval_times:
+            restored += f"其中 {result.restored_approval_times} 筆未儲存原核准時間，使用還原時間（UTC）。"
     print(
         f"{prefix}已入庫 {result.unchanged} 批，略過 {len(result.skipped)} 批，"
-        f"拒絕 {len(result.refused)} 批，{result.invalid_products} 件商品、"
-        f"{result.invalid_fields} 個欄位改存 NULL。"
+        f"拒絕 {len(result.refused)} 批，缺席延後 {result.deferred_absence} 批，"
+        f"{result.invalid_products} 件商品、"
+        f"{result.invalid_fields} 個欄位改存 NULL。{accepted}{restored}"
     )
-    return 2 if result.skipped or result.refused else 0
+    if result.skipped or result.refused:
+        return 2
+    return 3 if fail_on_deferred and result.deferred_absence else 0
 
 
 def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -491,12 +515,18 @@ def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         if args.command == "db-rebuild":
             result = pricedb.rebuild_database(
                 args.snapshots, db_path, allow_skipped=args.allow_skipped, force=args.force,
+                restore_approvals_from_db=args.restore_approvals_from_db,
             )
             return _print_price_ingest_result(f"重建完成，匯入 {result.ingested} 批。", result)
-        result = pricedb.ingest_directory(args.snapshots, db_path)
-        return _print_price_ingest_result(f"匯入 {result.ingested} 批，", result)
+        result = pricedb.ingest_directory(
+            args.snapshots, db_path, accept_mass_absence=args.accept_mass_absence,
+        )
+        return _print_price_ingest_result(
+            f"匯入 {result.ingested} 批，", result, fail_on_deferred=True,
+        )
     except pricedb.RebuildBlocked as exc:
-        return _print_price_ingest_result("重建未發布。", exc.result)
+        prefix = "重建未發布。" if args.command == "db-rebuild" else "匯入未完成。"
+        return _print_price_ingest_result(prefix, exc.result)
     except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
         print(f"價格資料庫處理失敗：{exc}", file=sys.stderr)
         return 1

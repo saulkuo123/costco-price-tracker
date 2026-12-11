@@ -110,6 +110,40 @@ def test_empty_home_sections_and_product_fields(tmp_path):
     assert "價格紀錄剛開始累積" in item.select_one(".history-note").text
 
 
+def test_site_shows_mass_delistings_only_after_events_are_published(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    catalog = filler(100)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[3:])
+    held = snapshot(folder, 3, *catalog[3:])
+    reference = date(2026, 12, 3)
+    pending = ingest_directory(folder, db)
+    assert held in pending.absence_warnings
+    with PriceDB(db) as reader:
+        assert reader.recent_events(reference, 3, "disappeared") == []
+
+    site.build_site(db, out, images="none")
+    assert urls(read_html(out / "index.html").select_one("#delisted")) == []
+    product_page = out / "p/filler-000.html"
+    assert "已下架" not in read_html(product_page).select_one(".online-stock").text
+    index = json.loads((out / "data/products.json").read_text())
+    assert "status" not in next(row for row in index if row["code"] == "filler-000")
+
+    approved = ingest_directory(folder, db, accept_mass_absence=held)
+    assert approved.accepted_absence == 3
+    with PriceDB(db) as reader:
+        assert [event["code"] for event in reader.recent_events(reference, 3, "disappeared")] == [
+            "filler-000", "filler-001", "filler-002",
+        ]
+    site.build_site(db, out, images="none")
+    assert urls(read_html(out / "index.html").select_one("#delisted")) == [
+        "p/filler-000.html", "p/filler-001.html", "p/filler-002.html",
+    ]
+    assert read_html(product_page).select_one(".verdict h2").text == "商品已下架"
+    index = json.loads((out / "data/products.json").read_text())
+    assert next(row for row in index if row["code"] == "filler-000")["status"] == "已下架"
+
+
 def test_promo_clipping_in_taipei_and_compressed_gap(tmp_path):
     folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
     initial = {"promo_start": "2026-11-28T00:00:00+08:00", "promo_end": "2026-12-01T14:30:00Z"}

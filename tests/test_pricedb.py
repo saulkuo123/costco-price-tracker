@@ -24,7 +24,10 @@ from costco_tracker.pricedb import (
     rebuild_database,
 )
 
-_TABLES = ("runs", "products", "price_history", "stock_history", "rating_history", "events")
+_TABLES = (
+    "runs", "products", "price_history", "stock_history", "rating_history", "events",
+    "mass_absence_candidates", "mass_absence_approvals", "baseline_absence_candidates",
+)
 
 
 def product(code: str, **changes) -> dict:
@@ -126,7 +129,7 @@ def test_baseline_and_idempotent_reingest(tmp_path):
         assert item["warehouse_pickup_only"] is False
         assert item["available_for_pickup"] is None
     with closing(sqlite3.connect(db)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone() == (2,)
+        assert conn.execute("PRAGMA user_version").fetchone() == (5,)
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
@@ -458,7 +461,7 @@ def test_ingest_nulls_bad_fields_reports_count_and_uses_sightings(tmp_path, caps
         product("missing", price=-2, stock_status="inStock"), *background,
     )
     snapshot(folder, 4, *background)
-    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 0
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 3
     out, err = capsys.readouterr()
     assert "3 件商品、8 個欄位" in out
     assert bad in err and "price、base_price、price_per_unit" in err
@@ -475,7 +478,7 @@ def test_ingest_nulls_bad_fields_reports_count_and_uses_sightings(tmp_path, caps
         assert conn.execute(
             "SELECT complete, absence_usable, absence_reason, invalid_products, invalid_fields "
             "FROM runs WHERE run_id = ?", (bad,),
-        ).fetchone() == (1, 0, "invalid_fields", 3, 8)
+        ).fetchone() == (1, 1, None, 3, 8)
 
 
 def test_cli_skips_refusals_and_operational_errors_have_distinct_status(tmp_path, capsys):
@@ -543,7 +546,7 @@ def test_rebuild_recovers_other_schema_versions_and_recognizable_corruption(tmp_
     with PriceDB(db) as prices:
         assert prices.all_products()[0]["name"] == "商品 a"
 
-    db.write_bytes(b"SQLite format 3\0" + b"\0" * 70)
+    db.write_bytes(db.read_bytes()[:84])
     assert rebuild_database(folder, db).ingested == 1
     with PriceDB(db) as prices:
         assert prices.all_products()[0]["code"] == "a"
@@ -599,8 +602,8 @@ def test_rebuild_sidecars_quarantined_and_restored_if_publication_fails(tmp_path
     replace = os.replace
     existing_runs = pricedb._existing_runs
 
-    def leave_stale_sidecars(db, result):
-        runs = existing_runs(db, result)
+    def leave_stale_sidecars(db, result, *, force):
+        runs = existing_runs(db, result, force=force)
         for sidecar in sidecars:
             sidecar.write_bytes(b"stale")
         return runs
@@ -652,10 +655,10 @@ def test_absence_requires_all_three_quality_checks(tmp_path):
     first = snapshot(folder, 1, *background)
     total_mismatch = snapshot(folder, 2, *background, total_results=101)
     shrunk = snapshot(folder, 3, *background[:96])
-    too_many = snapshot(folder, 4, *background[:97])
-    first_missing = snapshot(folder, 5, *background[:98])
+    first_missing = snapshot(folder, 4, *background[:97])
+    confirmed = snapshot(folder, 5, *background[:98])
     intermediate = snapshot(folder, 6, *background[:96])
-    second_missing = snapshot(folder, 7, *background[:96])
+    held = snapshot(folder, 7, *background[:96])
 
     ingest_directory(folder, db)
     with closing(sqlite3.connect(db)) as conn:
@@ -667,16 +670,15 @@ def test_absence_requires_all_three_quality_checks(tmp_path):
         first: (1, None, None, 0, 0),
         total_mismatch: (0, "below_total_results", 100, 100, 0),
         shrunk: (0, "below_previous_size", 100, 100, 4),
-        too_many: (0, "too_many_missing", 100, 100, 3),
-        first_missing: (1, None, 100, 100, 2),
-        intermediate: (1, None, 98, 100, 2),
-        second_missing: (1, None, 96, 98, 0),
+        first_missing: (1, None, 100, 100, 3),
+        confirmed: (1, None, 97, 100, 0),
+        intermediate: (1, None, 98, 98, 2),
+        held: (0, "mass_absence_held", 96, 98, 0),
     }
     with PriceDB(db) as prices:
         events = prices.recent_events(date(2026, 12, 7), 7, "disappeared")
         assert [(event["run_id"], event["code"]) for event in events] == [
-            (second_missing, "filler-096"), (second_missing, "filler-097"),
-            (intermediate, "filler-098"), (intermediate, "filler-099"),
+            (confirmed, "filler-098"), (confirmed, "filler-099"),
         ]
 
 
@@ -820,3 +822,749 @@ def test_directory_lock_serializes_two_writers(tmp_path, monkeypatch):
             release.set()
         assert first.result(timeout=5).ingested == 1
         assert second.result(timeout=5).unchanged == 1
+
+
+@pytest.mark.parametrize(("delisted", "statuses", "message"), [
+    (250, [0, 0, 3, 3], "仍有 250 件商品暫緩下架"),
+    (350, [0, 3, 3, 3], "前一完整批次商品數的 97%"),
+])
+def test_large_catalog_clearance_publishes_only_after_approval(tmp_path, capsys, delisted, statuses, message):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(10_000)
+    run_ids = {}
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    for day, expected in enumerate(statuses, 1):
+        remaining = catalog if day == 1 else catalog[delisted:]
+        run_ids[day] = snapshot(folder, day, *remaining)
+        assert cli_status(*args) == expected
+        output = capsys.readouterr()
+        if expected == 3:
+            pending_runs = 2 if delisted == 250 and day == 4 else 1
+            assert f"缺席延後 {pending_runs} 批" in output.out
+            assert message in output.err
+        with PriceDB(db) as prices:
+            gone = prices.recent_events(date(2026, 12, day), 1, "disappeared")
+        assert gone == []
+    approved = run_ids[3] if delisted == 250 else run_ids[2]
+    assert cli_status(*args, "--accept-mass-absence", approved) == 0
+    snapshot(folder, 5, *catalog[delisted:])
+    assert cli_status(*args) == 0
+    with PriceDB(db) as prices:
+        gone = prices.recent_events(date(2026, 12, 5), 5, "disappeared")
+    assert {event["run_id"] for event in gone} == {run_ids[3]}
+    assert {event["code"] for event in gone} == {item["code"] for item in catalog[:delisted]}
+
+
+def test_subsequent_waves_hold_all_candidates_without_publishing(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[5:])
+    third = snapshot(folder, 3, *catalog[10:])
+    fourth = snapshot(folder, 4, *catalog[10:])
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 3
+    assert "缺席延後 2 批" in capsys.readouterr().out
+    with PriceDB(db) as prices:
+        assert prices.recent_events(date(2026, 12, 4), 4, "disappeared") == []
+        assert all(row["listed"] for row in prices.all_products())
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT run_id, held_absence_count FROM runs WHERE absence_reason = 'mass_absence_held' ORDER BY run_no"
+        ).fetchall() == [(third, 5), (fourth, 10)]
+
+
+def test_temporary_catalog_gap_recovers_without_disappeared(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    first_gap = snapshot(folder, 2, *catalog[5:], hour=11)
+    snapshot(folder, 2, *catalog[5:], hour=14)
+    held = snapshot(folder, 3, *catalog[5:])
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 3
+    snapshot(folder, 4, *catalog)
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 0
+    with PriceDB(db) as prices:
+        assert prices.recent_events(date(2026, 12, 4), 4) == []
+        assert all(row["listed"] for row in prices.all_products())
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT absence_reason FROM runs WHERE run_id = ?", (first_gap,),
+        ).fetchone() == (None,)
+        assert conn.execute(
+            "SELECT absence_reason, held_absence_count FROM runs WHERE run_id = ?", (held,),
+        ).fetchone() == ("mass_absence_held", 5)
+
+
+def test_daily_invalid_product_fields_do_not_suspend_other_absences(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    for day in range(1, 5):
+        seen = catalog[(day > 1):]
+        snapshot(folder, day, *seen[:-1], seen[-1] | {"price": -1})
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 0
+    output = capsys.readouterr()
+    assert "4 件商品、4 個欄位改存 NULL" in output.out
+    with PriceDB(db) as prices:
+        [gone] = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
+        assert (gone["crawl_date"], gone["code"]) == ("2026-12-03", catalog[0]["code"])
+        assert next(row for row in prices.all_products() if row["code"] == catalog[-1]["code"])["listed"]
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT absence_usable, invalid_fields FROM runs").fetchall() == [(1, 1)] * 4
+
+
+def test_steady_daily_delistings_are_confirmed_on_next_qualifying_date(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(500)
+    for day in range(1, 6):
+        snapshot(folder, day, *catalog[(day - 1) * 5:])
+        assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 0
+        with PriceDB(db) as prices:
+            gone = prices.recent_events(date(2026, 12, day), 1, "disappeared")
+        expected = catalog[(day - 3) * 5:(day - 2) * 5] if day > 2 else []
+        assert [row["code"] for row in gone] == [item["code"] for item in expected]
+
+
+def test_complete_run_with_null_total_defers_without_changing_baseline(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(100)
+    snapshot(folder, 1, *catalog)
+    unknown = snapshot(folder, 2, *catalog[1:], total_results=None)
+    first_missing = snapshot(folder, 3, *catalog[1:])
+    second_missing = snapshot(folder, 4, *catalog[1:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 3
+    assert "回報未提供總數" in capsys.readouterr().err
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT complete, absence_usable, absence_reason FROM runs WHERE run_id = ?", (unknown,),
+        ).fetchone() == (1, 0, "below_total_results")
+        assert conn.execute(
+            "SELECT previous_absence_unique_products FROM runs WHERE run_id = ?", (first_missing,),
+        ).fetchone() == (100,)
+    with PriceDB(db) as prices:
+        [gone] = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
+        assert gone["run_id"] == second_missing
+    assert cli_status(*args) == 0
+    assert "缺席延後 0 批" in capsys.readouterr().out
+
+
+def test_skipped_batch_status_takes_precedence_over_deferred_absence(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"), total_results=None)
+    snapshot(folder, 2, product("b"), unique_products=2)
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 2
+    output = capsys.readouterr()
+    assert "略過 1 批" in output.out and "缺席延後 1 批" in output.out
+
+
+def test_open_reader_does_not_block_writer_in_same_thread(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a", price=100))
+    ingest_directory(folder, db)
+    snapshot(folder, 2, product("a", price=80))
+    command = (
+        "import sys\n"
+        "from costco_tracker.pricedb import PriceDB, ingest_directory, rebuild_database\n"
+        "folder, db = sys.argv[1:]\n"
+        "with PriceDB(db) as prices:\n"
+        "    assert prices.all_products()[0]['price'] == 100\n"
+        "    assert ingest_directory(folder, db).ingested == 1\n"
+        "    assert prices.all_products()[0]['price'] == 80\n"
+        "    assert rebuild_database(folder, db).ingested == 2\n"
+    )
+    subprocess.run([sys.executable, "-c", command, str(folder), str(db)], check=True, timeout=3)
+
+
+@pytest.mark.parametrize("command", ["db-ingest", "db-rebuild"])
+def test_writer_lock_timeout_returns_operational_error(tmp_path, monkeypatch, capsys, command):
+    from fcntl import LOCK_EX, flock
+
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    monkeypatch.setattr(pricedb, "_LOCK_TIMEOUT_SECONDS", 0.05, raising=False)
+    monkeypatch.setattr(pricedb, "_LOCK_POLL_SECONDS", 0.005, raising=False)
+    directory_fd = os.open(tmp_path, os.O_RDONLY)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            flock(directory_fd, LOCK_EX)
+            writer = pool.submit(cli_status, command, "--db", str(db), "--snapshots", str(folder))
+            assert writer.result(timeout=1) == 1
+            assert "等待價格資料庫鎖逾時" in capsys.readouterr().err
+            assert not db.exists()
+        finally:
+            os.close(directory_fd)
+
+
+def test_foreign_corrupt_sqlite_requires_force(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("PRAGMA application_id = 12345")
+        conn.execute("CREATE TABLE foreign_data (value)")
+    args = ("db-rebuild", "--db", str(db), "--snapshots", str(folder))
+    valid = db.read_bytes()
+    assert cli_status(*args, "--force") == 1
+    assert "其他有效的 SQLite" in capsys.readouterr().err
+    assert db.read_bytes() == valid
+    original = valid[:84]
+    db.write_bytes(original)
+    assert cli_status(*args) == 1
+    assert "--force" in capsys.readouterr().err
+    assert db.read_bytes() == original
+    assert cli_status(*args, "--force") == 0
+    assert "原資料庫毀損" in capsys.readouterr().err
+    with PriceDB(db) as prices:
+        assert prices.all_products()[0]["code"] == "a"
+
+
+def test_half_catalog_never_moves_the_97_percent_baseline(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    run_ids = {}
+    for day in range(1, 8):
+        gap = 4 <= day <= 6
+        run_ids[day] = snapshot(folder, day, *(catalog[:100] if gap else catalog))
+        assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == (3 if gap else 0)
+        output = capsys.readouterr()
+        if gap:
+            assert "97%" in output.err
+    with PriceDB(db) as prices:
+        assert prices.recent_events(date(2026, 12, 7), 7) == []
+        assert all(row["listed"] for row in prices.all_products())
+    with closing(sqlite3.connect(db)) as conn:
+        for day in range(4, 7):
+            assert conn.execute(
+                "SELECT absence_usable, absence_reason, previous_absence_unique_products "
+                "FROM runs WHERE run_id = ?", (run_ids[day],),
+            ).fetchone() == (0, "below_previous_size", 200)
+
+
+def test_mass_hold_accepts_original_date_excludes_sightings_and_survives_rebuild(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(400)
+    first = snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[12:])
+    held = snapshot(folder, 3, *catalog[12:])
+    args = ("--db", str(db), "--snapshots", str(folder))
+    assert cli_status("db-ingest", *args) == 3
+    output = capsys.readouterr()
+    assert f"db-ingest --accept-mass-absence {held}" in output.err
+    assert "12 件" in output.err
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT absence_usable, absence_reason, held_absence_count FROM runs WHERE run_id = ?",
+            (held,),
+        ).fetchone() == (0, "mass_absence_held", 12)
+    with PriceDB(db) as prices:
+        assert prices.recent_events(date(2026, 12, 3), 3, "disappeared") == []
+
+    # One initial candidate reappears in an incomplete batch and then vanishes
+    # again. Another returns in a qualifying batch. Neither is approved.
+    snapshot(folder, 4, catalog[0], complete=False)
+    snapshot(folder, 5, *catalog[11:])
+    assert cli_status("db-ingest", *args, "--accept-mass-absence", held) == 0
+    assert "10 件" in capsys.readouterr().out
+    assert cli_status("db-ingest", *args, "--accept-mass-absence", held) == 0
+    with PriceDB(db) as prices:
+        events = prices.recent_events(date(2026, 12, 5), 5, "disappeared")
+        assert [(event["code"], event["run_id"], event["crawl_date"], event["last_seen_run"])
+                for event in events] == [
+            (row["code"], held, "2026-12-03", first) for row in catalog[1:11]
+        ]
+        assert prices.recent_events(date(2026, 12, 5), 5, "reappeared") == []
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT absence_usable FROM runs WHERE run_id = ?", (held,)).fetchone() == (1,)
+    sixth = snapshot(folder, 6, catalog[1], *catalog[11:])
+    assert cli_status("db-ingest", *args) == 0
+    with PriceDB(db) as prices:
+        [event] = prices.recent_events(date(2026, 12, 6), 1, "reappeared")
+        assert (event["run_id"], event["code"]) == (sixth, catalog[1]["code"])
+    before = database_content(db)
+    assert cli_status("db-rebuild", *args) == 0
+    assert database_content(db) == before
+
+
+def test_mass_hold_resolves_automatically_at_exact_cap(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[5:])
+    held = snapshot(folder, 3, *catalog[5:])
+    resolved = snapshot(folder, 4, *catalog[4:])
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 0
+    with PriceDB(db) as prices:
+        events = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
+        assert [(event["run_id"], event["code"]) for event in events] == [
+            (resolved, item["code"]) for item in catalog[:4]
+        ]
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder),
+                      "--accept-mass-absence", held) == 0
+    with PriceDB(db) as prices:
+        assert len(prices.recent_events(date(2026, 12, 4), 4, "disappeared")) == 4
+
+
+def test_acceptance_can_ingest_and_resolve_overlapping_holds_in_same_command(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[5:])
+    held = snapshot(folder, 3, *catalog[5:])
+    repeat = snapshot(folder, 4, *catalog[5:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder), "--accept-mass-absence")
+    assert cli_status(*args, held) == 0
+    output = capsys.readouterr()
+    assert "已確認 5 件" in output.out and output.err == ""
+    assert cli_status(*args, repeat) == 0
+    assert "已確認 0 件" in capsys.readouterr().out
+    with PriceDB(db) as prices:
+        events = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
+        assert len(events) == 5
+        assert {event["run_id"] for event in events} == {held}
+
+
+def test_acceptance_defers_when_an_out_of_order_snapshot_could_have_sightings(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[5:])
+    held = snapshot(folder, 3, *catalog[5:])
+    snapshot(folder, 5, *catalog[5:])
+    ingest_directory(folder, db)
+    snapshot(folder, 4, *catalog)
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder),
+                      "--accept-mass-absence", held) == 2
+    assert f"未確認 {held} 的大量下架" in capsys.readouterr().err
+    with PriceDB(db) as prices:
+        assert prices.recent_events(date(2026, 12, 5), 5, "disappeared") == []
+
+
+@pytest.mark.parametrize("reader_kind", ["cursor", "transaction"])
+def test_ingest_reader_contention_is_bounded_and_rolls_back(tmp_path, reader_kind):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    records = [product(f"sku-{index}", name="a" * 1024) for index in range(2700)]
+    snapshot(folder, 1, *records)
+    ingest_directory(folder, db)
+    snapshot(folder, 2, *(record | {"name": "b" * 1024, "price": 75} for record in records))
+    command = """
+import sys
+from contextlib import closing
+from pathlib import Path
+from costco_tracker import pricedb
+from costco_tracker.cli import main
+folder, db, reader_kind = sys.argv[1:]
+pricedb._SQLITE_BUSY_TIMEOUT_SECONDS = 0.1
+with closing(pricedb._connect(Path(db))) as writer:
+    assert writer.execute("PRAGMA cache_spill").fetchone()[0] == 0
+pricedb._WRITER_CACHE_KIB = 64
+with pricedb.PriceDB(db) as reader:
+    if reader_kind == "transaction":
+        reader._conn.execute("BEGIN")
+        reader._conn.execute("SELECT COUNT(*) FROM products").fetchall()
+    else:
+        cursor = reader._conn.execute("SELECT name FROM products")
+        cursor.fetchone()
+    try:
+        main(["db-ingest", "--db", db, "--snapshots", folder])
+    finally:
+        if reader_kind == "cursor":
+            cursor.close()
+"""
+    outcome = subprocess.run(
+        [sys.executable, "-c", command, str(folder), str(db), reader_kind],
+        capture_output=True, text=True, timeout=3,
+    )
+    assert outcome.returncode == 1
+    assert "等待 SQLite 寫入鎖逾時" in outcome.stderr
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM runs").fetchone() == (1,)
+        assert conn.execute("SELECT DISTINCT price FROM price_history").fetchall() == [(100.0,)]
+    assert ingest_directory(folder, db).ingested == 1
+
+
+def test_foreign_sqlite_openable_but_failing_quick_check_requires_force(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("PRAGMA application_id = 12345")
+        conn.execute("CREATE TABLE foreign_data (value TEXT CHECK (value = 'good'))")
+        conn.execute("PRAGMA ignore_check_constraints = ON")
+        conn.execute("INSERT INTO foreign_data VALUES ('invalid')")
+        conn.commit()
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT value FROM foreign_data").fetchone() == ("invalid",)
+        [failure] = conn.execute("PRAGMA quick_check(1)").fetchone()
+        assert "CHECK constraint failed" in failure
+    original = db.read_bytes()
+    args = ("db-rebuild", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 1
+    assert "--force" in capsys.readouterr().err
+    assert db.read_bytes() == original
+    assert cli_status(*args, "--force") == 0
+
+
+@pytest.mark.parametrize("approve_early", [False, True])
+def test_accepting_shrunken_baseline_unblocks_four_percent_clearance(tmp_path, capsys, approve_early):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    first = snapshot(folder, 1, *catalog)
+    anchor = snapshot(folder, 2, *catalog[8:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 3
+    assert "97%" in capsys.readouterr().err
+    if approve_early:
+        assert cli_status(*args, "--accept-mass-absence", anchor) == 2
+        assert "等下一個台北日期" in capsys.readouterr().err
+    confirmed = snapshot(folder, 3, *catalog[8:])
+    if not approve_early:
+        assert cli_status(*args) == 3
+        with PriceDB(db) as prices:
+            assert prices.recent_events(date(2026, 12, 3), 3, "disappeared") == []
+    assert cli_status(*args, "--accept-mass-absence", anchor) == 0
+    output = capsys.readouterr().out
+    assert f"{anchor} 為新的缺席基準" in output
+    assert "8 件商品下架，事件日期為 2026-12-03" in output
+    snapshot(folder, 4, *catalog[8:])
+    assert cli_status(*args) == 0
+    with PriceDB(db) as prices:
+        gone = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
+        assert [(e["code"], e["run_id"], e["crawl_date"], e["last_seen_run"]) for e in gone] == [
+            (product["code"], confirmed, "2026-12-03", first) for product in catalog[:8]
+        ]
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT absence_baseline, absence_usable FROM runs WHERE run_id = ?", (anchor,),
+        ).fetchone() == (1, 1)
+
+
+def test_held_gap_stays_visible_and_resolves_when_four_products_return(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[5:])
+    held = snapshot(folder, 3, *catalog[5:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 3
+    assert cli_status(*args) == 3
+    assert f"{held} 仍有 5 件" in capsys.readouterr().err
+    resolved = snapshot(folder, 4, catalog[1], catalog[2], catalog[3], catalog[4], *catalog[5:])
+    for day in range(4, 9):
+        if day > 4:
+            snapshot(folder, day, *catalog[1:])
+        assert cli_status(*args) == 0
+    with PriceDB(db) as prices:
+        events = prices.recent_events(date(2026, 12, 8), 8)
+        assert [(e["code"], e["type"], e["run_id"]) for e in events] == [
+            (catalog[0]["code"], "disappeared", resolved),
+        ]
+
+
+def test_accept_earlier_hold_alone_releases_later_small_remainder(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(300)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[8:])
+    early = snapshot(folder, 3, *catalog[12:])
+    late = snapshot(folder, 4, *catalog[12:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 3
+    assert cli_status(*args, "--accept-mass-absence", early) == 0
+    with PriceDB(db) as prices:
+        gone = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
+        assert sorted((e["code"], e["run_id"]) for e in gone) == [
+            (row["code"], early if index < 8 else late) for index, row in enumerate(catalog[:12])
+        ]
+
+
+@pytest.mark.parametrize("old_database", ["fresh", "corrupt", "forced"])
+@pytest.mark.parametrize("kind", ["mass_absence", "baseline"])
+def test_approval_ledger_survives_rebuild_without_database_cache(tmp_path, old_database, kind):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    removed = 8 if kind == "baseline" else 5
+    snapshot(folder, 1, *catalog)
+    second = snapshot(folder, 2, *catalog[removed:])
+    third = snapshot(folder, 3, *catalog[removed:])
+    args = ("--db", str(db), "--snapshots", str(folder))
+    assert cli_status("db-ingest", *args) == 3
+    approved = second if kind == "baseline" else third
+    for _ in range(2):
+        assert cli_status("db-ingest", *args, "--accept-mass-absence", approved) == 0
+    ledger = folder / "mass-absence-approvals.jsonl"
+    [record] = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+    assert record["run_id"] == approved and record["checkpoint_run_id"] == third
+    assert record["kind"] == kind
+    assert record["accepted_at"].endswith("+00:00")
+    assert ledger.stat().st_mode & 0o777 == 0o644
+
+    snapshot(folder, 4, *catalog[removed-1:])
+    assert cli_status("db-ingest", *args) == 0
+    with PriceDB(db) as prices:
+        before = prices.recent_events(date(2026, 12, 4), 4)
+        assert sum(event["type"] == "disappeared" for event in before) == removed
+    if old_database == "fresh":
+        db.unlink()
+        db = tmp_path / "fresh.db"
+    elif old_database == "corrupt":
+        db.write_bytes(db.read_bytes()[:84])
+    else:
+        (folder / "20261204T120000.run.json").unlink()
+    force_args = ("--force",) if old_database == "forced" else ()
+    assert cli_status("db-rebuild", "--db", str(db), "--snapshots", str(folder), *force_args) == 0
+    with PriceDB(db) as prices:
+        rebuilt = prices.recent_events(date(2026, 12, 4), 4)
+        assert rebuilt == ([e for e in before if e["crawl_date"] != "2026-12-04"]
+                            if old_database == "forced" else before)
+
+
+def test_corrupt_approval_ledger_refuses_rebuild_even_with_force(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    ingest_directory(folder, db)
+    original = db.read_bytes()
+    (folder / "mass-absence-approvals.jsonl").write_text("{bad\n", encoding="utf-8")
+    assert cli_status("db-rebuild", "--db", str(db), "--snapshots", str(folder), "--force") == 2
+    assert "mass-absence-approvals.jsonl 第 1 行" in capsys.readouterr().err
+    assert db.read_bytes() == original
+
+
+def test_ingest_replays_durable_approval_after_interrupted_cache_commit(tmp_path, monkeypatch, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[5:])
+    held = snapshot(folder, 3, *catalog[5:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 3
+    write = pricedb._write_approvals
+
+    def interrupt_after_rename(folder, approvals):
+        write(folder, approvals)
+        raise OSError("test interruption after approval rename")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pricedb, "_write_approvals", interrupt_after_rename)
+        assert cli_status(*args, "--accept-mass-absence", held) == 1
+    assert "test interruption after approval rename" in capsys.readouterr().err
+    with PriceDB(db) as prices:
+        assert prices.recent_events(date(2026, 12, 3), 3, "disappeared") == []
+
+    snapshot(folder, 4, *catalog[4:])
+    assert cli_status(*args) == 0
+    with PriceDB(db) as prices:
+        events = prices.recent_events(date(2026, 12, 4), 4)
+        assert len(events) == 6
+        assert all(e["run_id"] == held for e in events if e["type"] == "disappeared")
+        assert sum(e["type"] == "reappeared" for e in events) == 1
+    assert cli_status(*args, "--accept-mass-absence", held) == 0
+    assert len((folder / "mass-absence-approvals.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_failed_approval_rename_preserves_existing_ledger_and_rolls_back_cache(tmp_path, monkeypatch, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[5:])
+    first = snapshot(folder, 3, *catalog[5:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args, "--accept-mass-absence", first) == 0
+    ledger = folder / "mass-absence-approvals.jsonl"
+    original = ledger.read_bytes()
+    snapshot(folder, 4, *catalog[10:])
+    second = snapshot(folder, 5, *catalog[10:])
+    replace = os.replace
+
+    def fail_ledger_rename(source, target):
+        if target == ledger:
+            raise OSError("test approval rename failure")
+        replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pricedb.os, "replace", fail_ledger_rename)
+        assert cli_status(*args, "--accept-mass-absence", second) == 1
+    assert "test approval rename failure" in capsys.readouterr().err
+    assert ledger.read_bytes() == original
+    assert not list(folder.glob(".mass-absence-approvals.jsonl.*.tmp"))
+    with PriceDB(db) as prices:
+        events = prices.recent_events(date(2026, 12, 5), 5, "disappeared")
+        assert len(events) == 5 and {event["run_id"] for event in events} == {first}
+    assert cli_status(*args, "--accept-mass-absence", second) == 0
+    [old, new] = ledger.read_bytes().splitlines()
+    assert old == original.strip() and json.loads(new)["run_id"] == second
+
+
+def test_smaller_hold_can_resolve_while_unrelated_wave_remains_held(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(400)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[10:])
+    first_hold = snapshot(folder, 3, *catalog[20:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 3
+    assert f"{first_hold} 仍有 10 件" in capsys.readouterr().err
+    mixed = snapshot(folder, 4, *catalog[1:10], *catalog[20:])
+    assert cli_status(*args) == 3
+    output = capsys.readouterr()
+    assert first_hold not in output.err and f"{mixed} 仍有 10 件" in output.err
+    with PriceDB(db) as prices:
+        [event] = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
+        assert (event["code"], event["run_id"]) == (catalog[0]["code"], mixed)
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT absence_usable, absence_reason, held_absence_count FROM runs WHERE run_id = ?", (mixed,),
+        ).fetchone() == (1, "mass_absence_held", 10)
+
+
+def test_approval_of_historical_hold_does_not_unlist_reappeared_product(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    snapshot(folder, 2, *catalog[5:])
+    shrink = snapshot(folder, 3, *catalog[15:])
+    extra = [product(f"new-{index}") for index in range(10)]
+    held = snapshot(folder, 4, *catalog[15:], *extra)
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 3
+    assert f"{held} 仍有 5 件" in capsys.readouterr().err
+    assert cli_status(*args, "--accept-mass-absence", shrink) == 2
+    assert "等下一個台北日期" in capsys.readouterr().err
+    # This is a valid historical v4 approval. Under the new confirmation
+    # policy d4's recovered count will not authorize a new d3 approval.
+    folder.joinpath("mass-absence-approvals.jsonl").write_text(
+        json.dumps({"run_id": shrink, "checkpoint_run_id": held,
+                    "kind": "baseline", "accepted_at": "2026-12-04T04:00:00+00:00"}) + "\n",
+        encoding="utf-8",
+    )
+    assert cli_status(*args) == 0
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT absence_reason, held_absence_count FROM runs WHERE run_id = ?", (held,),
+        ).fetchone() == ("mass_absence_held", 5)
+    with PriceDB(db) as prices:
+        assert (catalog[5]["code"], held) in {
+            (event["code"], event["run_id"])
+            for event in prices.recent_events(date(2026, 12, 4), 1, "disappeared")
+        }
+    returned = snapshot(folder, 5, catalog[5], *catalog[15:], *extra)
+    assert cli_status(*args, "--accept-mass-absence", held) == 0
+    with PriceDB(db) as prices:
+        assert next(row for row in prices.all_products() if row["code"] == catalog[5]["code"])["listed"]
+    snapshot(folder, 6, catalog[5], *catalog[15:], *extra)
+    assert cli_status(*args) == 0
+    with PriceDB(db) as prices:
+        assert [(e["code"], e["run_id"]) for e in prices.recent_events(date(2026, 12, 6), 6, "reappeared")] == [
+            (catalog[5]["code"], returned),
+        ]
+
+
+@pytest.mark.parametrize("later_kind", ["same_day", "incomplete", "inconsistent", "rotating", "recovered"])
+def test_baseline_acceptance_refuses_unconfirmed_shrink(tmp_path, capsys, later_kind):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    anchor = snapshot(folder, 2, *catalog[8:])
+    if later_kind == "same_day":
+        snapshot(folder, 2, *catalog[8:], hour=14)
+    if later_kind == "incomplete":
+        snapshot(folder, 3, *catalog[8:], complete=False)
+    if later_kind == "inconsistent":
+        snapshot(folder, 3, *catalog[8:], total_results=193)
+    if later_kind == "rotating":
+        snapshot(folder, 3, *catalog[:192])
+    if later_kind == "recovered":
+        snapshot(folder, 3, *catalog[8:])
+        snapshot(folder, 4, *catalog)
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args, "--accept-mass-absence", anchor) == 2
+    assert "等下一個台北日期的完整快照" in capsys.readouterr().err
+    assert not folder.joinpath("mass-absence-approvals.jsonl").exists()
+    with PriceDB(db) as prices:
+        assert prices.recent_events(date(2026, 12, 4), 4, "disappeared") == []
+
+
+def test_confirmed_half_catalog_approval_and_recovery_are_visible(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    for day in range(1, 4):
+        snapshot(folder, day, *catalog)
+    shrink = snapshot(folder, 4, *catalog[100:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args, "--accept-mass-absence", shrink) == 2
+    assert "等下一個台北日期" in capsys.readouterr().err
+    confirmed = snapshot(folder, 5, *catalog[100:])
+    assert cli_status(*args, "--accept-mass-absence", shrink) == 0
+    assert "100 件" in (out := capsys.readouterr().out) and "2026-12-05" in out
+    snapshot(folder, 6, *catalog[100:])
+    assert cli_status(*args) == 0
+    snapshot(folder, 7, *catalog)
+    assert cli_status(*args) == 0
+    assert "100 件商品重新上架" in capsys.readouterr().err
+    with PriceDB(db) as prices:
+        gone = prices.recent_events(date(2026, 12, 7), 7, "disappeared")
+        assert len(gone) == 100 and {event["run_id"] for event in gone} == {confirmed}
+        assert len(prices.recent_events(date(2026, 12, 7), 1, "reappeared")) == 100
+
+
+@pytest.mark.parametrize("known_timestamp", [True, False])
+def test_missing_approval_ledger_can_be_restored_from_database(tmp_path, capsys, known_timestamp):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    anchor = snapshot(folder, 2, *catalog[8:])
+    snapshot(folder, 3, *catalog[8:])
+    args = ("--db", str(db), "--snapshots", str(folder))
+    assert cli_status("db-ingest", *args, "--accept-mass-absence", anchor) == 0
+    ledger = folder / "mass-absence-approvals.jsonl"
+    original = ledger.read_bytes()
+    before = database_content(db)
+    if not known_timestamp:
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("UPDATE mass_absence_approvals SET accepted_at = NULL")
+            conn.commit()
+    ledger.unlink()
+    capsys.readouterr()
+    assert cli_status("db-ingest", *args) == 2
+    output = capsys.readouterr().err
+    assert "--restore-approvals-from-db" in output
+    preview = json.loads(output.splitlines()[-1])
+    expected = json.loads(original)
+    assert preview["confirmation_run_id"] == expected["confirmation_run_id"]
+    if known_timestamp:
+        assert preview == expected
+    assert cli_status("db-rebuild", *args) == 2
+    assert "--restore-approvals-from-db" in capsys.readouterr().err
+    assert cli_status("db-rebuild", *args, "--restore-approvals-from-db") == 0
+    output = capsys.readouterr().out
+    assert "已從資料庫還原 1 筆核准紀錄" in output
+    assert ledger.stat().st_mode & 0o777 == 0o644
+    rebuilt = database_content(db)
+    if known_timestamp:
+        assert ledger.read_bytes() == original
+        assert rebuilt == before
+    else:
+        assert "使用還原時間（UTC）" in output
+        restored = json.loads(ledger.read_bytes())
+        assert restored["accepted_at"].endswith("+00:00") and restored["accepted_at"] != expected["accepted_at"]
+        assert restored | {"accepted_at": expected["accepted_at"]} == expected
+        assert rebuilt["events"] == before["events"]
+
+
+def test_shrunken_streak_recommends_earliest_run_even_when_accepting_later_is_allowed(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    earliest = snapshot(folder, 2, *catalog[8:])
+    later = snapshot(folder, 3, *catalog[8:])
+    confirming = snapshot(folder, 4, *catalog[8:])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 3
+    warnings = capsys.readouterr().err.splitlines()
+    assert len(warnings) == 3
+    assert all(
+        f"建議從本次縮減最早批次開始：db-ingest --accept-mass-absence {earliest}" in warning
+        for warning in warnings
+    )
+    assert cli_status(*args, "--accept-mass-absence", later) == 0
+    assert "2026-12-04" in capsys.readouterr().out
+    with PriceDB(db) as prices:
+        events = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
+        assert len(events) == 8 and {event["run_id"] for event in events} == {confirming}
