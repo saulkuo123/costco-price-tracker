@@ -139,7 +139,16 @@ def test_provable_membership_and_thirty_complete_taipei_dates(tmp_path):
         snapshot(folder, day, product("a", price=80 if day == 31 else 100),
                  product("b", price=80 if day in {27, 31} else 100), complete=day != 29)
     snapshot(folder, 28, product("a", price=100), product("b", price=100), hour=18)
-    assert ingest_directory(folder, db).ingested == 32
+    snapshot(folder, 31, product("a", price=80), product("b", price=80), hour=18)
+    for day, price, base in [(1, 80, 100), (2, 80, 90), (3, 95, 100), (4, 80, 100), (5, 80, 100)]:
+        snapshot(
+            folder, day, product("a", price=price, base_price=base), product("b", price=80),
+            hour=18, started_at=f"2027-01-{day:02d}T18:00:00+08:00",
+        )
+    # This price was superseded before the same Taipei day's last observation.
+    snapshot(folder, 3, product("a", price=70), product("b", price=80),
+             hour=9, started_at="2027-01-03T09:00:00+08:00")
+    assert ingest_directory(folder, db).ingested == 39
 
     with PriceDB(db) as reader:
         calendar = reader.site_calendar()
@@ -148,10 +157,18 @@ def test_provable_membership_and_thirty_complete_taipei_dates(tmp_path):
     assert "歷史新低" not in (out / "index.html").read_text()
     assert "歷史新低" not in (out / "p/a.html").read_text()
     assert len(history(out, "a")["rows"]) == 30
-    site.build_site(db, out)
-    assert urls(read_html(out / "index.html").select_one("#lows")) == ["p/a.html"]
-    assert read_html(out / "p/a.html").select_one(".verdict h2").text == "歷史新低"
-    assert read_html(out / "p/b.html").select_one(".verdict h2").text == "追平紀錄最低價"
+    for reference in [date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 2)]:
+        site.build_site(db, out, reference=reference)
+        assert urls(read_html(out / "index.html").select_one("#lows")) == ["p/a.html"], reference
+        assert read_html(out / "p/a.html").select_one(".verdict h2").text == "歷史新低"
+        assert read_html(out / "p/b.html").select_one(".verdict h2").text == "追平紀錄最低價"
+    site.build_site(db, out, reference=date(2027, 1, 3))
+    assert urls(read_html(out / "index.html").select_one("#lows")) == []
+    assert "歷史新低" not in (out / "p/a.html").read_text()
+    for reference in [date(2027, 1, 4), date(2027, 1, 5)]:
+        site.build_site(db, out, reference=reference)
+        assert urls(read_html(out / "index.html").select_one("#lows")) == []
+        assert read_html(out / "p/a.html").select_one(".verdict h2").text == "追平紀錄最低價"
 
 
 def test_security_and_determinism_in_remote_and_no_images_modes(tmp_path, capsys):

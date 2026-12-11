@@ -17,6 +17,8 @@ from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -901,14 +903,12 @@ class PriceDB:
         previous_run = first
         for day, run in observed_days.items():
             point = {"date": day, "break_before": bisect_right(breaks, run) > bisect_right(breaks, previous_run)}
-            for i, (table, fields) in enumerate(_HISTORY_FIELDS.items()):
+            for i, fields in enumerate(_HISTORY_FIELDS.values()):
                 history = intervals[i]
                 while cursors[i] + 1 < len(history) and history[cursors[i] + 1]["from_run"] <= run:
                     cursors[i] += 1
                 state = history[cursors[i]]
                 point.update((key, state[key]) for key in fields)
-                if table == "price_history":
-                    point["price_repeated"] = state["from_run"] < run
             if point["hide_price"]:
                 for key in ("price", "base_price", "price_per_unit"):
                     point[key] = None
@@ -969,34 +969,50 @@ class PriceDB:
         return [dict(row) for row in self._conn.execute(sql, params)]
 
     def current_all_time_lows(self, reference_date: date | None = None) -> list[dict[str, Any]]:
-        """Return listed lows, or candidates with their prior minimum for a site date.
+        """Return listed lows, with new/returning status for a site date.
 
-        The dated query excludes the current interval from the prior minimum.
-        The site's confirmed timeline can distinguish a first price in that
-        interval from a repeat observation of the same price.
+        The dated query keeps the last price state for each Taipei date with
+        a state change. Dates without a state change cannot change its status.
         """
         if reference_date is not None:
             sql = """
-                WITH cutoff AS (SELECT MAX(run_no) AS run_no FROM runs WHERE crawl_date <= ?),
-                candidates AS (
-                    SELECT p.code, current.price,
-                           (SELECT MIN(prior.price) FROM price_history prior
-                            WHERE prior.code = p.code AND prior.from_run < current.from_run
-                              AND COALESCE(prior.hide_price, 0) = 0) AS prior_low
-                    FROM products p CROSS JOIN cutoff
-                    JOIN price_history current ON current.code = p.code
-                      AND current.from_run = (SELECT MAX(from_run) FROM price_history
-                                              WHERE code = p.code AND from_run <= cutoff.run_no)
-                    WHERE current.price IS NOT NULL AND COALESCE(current.hide_price, 0) = 0
-                      AND COALESCE((SELECT type FROM events
-                        WHERE code = p.code AND type IN ('disappeared', 'reappeared') AND run_no <= cutoff.run_no
-                        ORDER BY run_no DESC LIMIT 1), '') <> 'disappeared'
+                WITH daily AS (
+                    SELECT h.code, r.crawl_date,
+                           CASE WHEN COALESCE(h.hide_price, 0) = 0 THEN h.price END AS price,
+                           ROW_NUMBER() OVER (PARTITION BY h.code, r.crawl_date ORDER BY h.from_run DESC) AS n
+                    FROM price_history h JOIN runs r ON r.run_no = h.from_run
+                    WHERE r.crawl_date <= :reference
+                ), listing AS (
+                    SELECT e.code, e.type,
+                           ROW_NUMBER() OVER (PARTITION BY e.code ORDER BY e.run_no DESC) AS n
+                    FROM events e JOIN runs r ON r.run_no = e.run_no
+                    WHERE e.type IN ('disappeared', 'reappeared') AND r.crawl_date <= :reference
                 )
-                SELECT code, price, prior_low FROM candidates
-                WHERE prior_low IS NULL OR price <= prior_low
-                ORDER BY code
+                SELECT daily.code, daily.price
+                FROM daily LEFT JOIN listing ON listing.code = daily.code AND listing.n = 1
+                WHERE daily.n = 1 AND COALESCE(listing.type, '') <> 'disappeared'
+                ORDER BY daily.code, daily.crawl_date
             """
-            return [dict(row) for row in self._conn.execute(sql, (reference_date.isoformat(),))]
+            rows = self._conn.execute(sql, {"reference": reference_date.isoformat()})
+            lows = []
+            for code, observations in groupby(rows, key=itemgetter("code")):
+                prices = [row["price"] for row in observations]
+                current = prices.pop()
+                if current is None:
+                    continue
+                # The prior minimum ends where the current price first took
+                # effect. Unpublished prices do not show a price change.
+                previous = [price for price in prices if price is not None]
+                while previous and previous[-1] == current:
+                    previous.pop()
+                if previous:
+                    prior_low = min(previous)
+                    if current <= prior_low:
+                        lows.append({
+                            "code": code, "price": current, "prior_low": prior_low,
+                            "status": "new" if current < prior_low else "tie",
+                        })
+            return lows
         sql = f"""
             SELECT {_LATEST_COLUMNS}
             {_LATEST_FROM}

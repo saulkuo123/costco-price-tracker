@@ -318,7 +318,7 @@ def _verdict(product: SiteProduct, comparison: str) -> tuple[str, str]:
     if product.price is None:
         return "先查看商品頁", "目前沒有可用的線上售價。"
     if product.low_status == "new":
-        return "歷史新低", "這次的線上售價低於先前所有價格紀錄。"
+        return "歷史新低", "這個售價首次列入每日紀錄時，低於先前的最低價。"
     if product.low_status == "tie":
         return "追平紀錄最低價", "這次的線上售價和過去最低的紀錄相同。"
     deadline = f"活動到 {_short(product.end)}。" if product.end else ""
@@ -479,10 +479,8 @@ def _site_products(
                 flags.add("out_of_stock")
             low = lows.get(code)
             if low is not None and low["price"] == product.price:
-                if product.current["price_repeated"] or low["prior_low"] == product.price:
-                    product.low_status = "tie"
-                elif low["prior_low"] is not None:
-                    product.low_status = "new"
+                product.low_status = low["status"]
+                if product.low_status == "new":
                     flags.add("lows")
             if code in arrivals and daily[-1]["date"] == today:
                 flags.add("new_arrivals")
