@@ -89,6 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--db", dest="price_db", help="價格資料庫路徑（預設 data/prices.db）")
     for command in (db_ingest, db_rebuild):
         command.add_argument("--snapshots", default=pricedb.DEFAULT_SNAPSHOTS, help="快照目錄")
+    db_rebuild.add_argument("--allow-skipped", action="store_true", help="略過無效的快照後仍發布")
+    db_rebuild.add_argument("--force", action="store_true", help="允許移除來源中缺少的已入庫批次")
     db_events.add_argument("--days", type=int, default=7, help="查詢天數（含基準日）")
     db_events.add_argument("--type", choices=pricedb.EVENT_TYPES, help="事件類型")
     db_events.add_argument("--date", type=date.fromisoformat, help="基準日 YYYY-MM-DD（預設台北今天）")
@@ -445,6 +447,17 @@ _PRICE_EVENT_LABELS = {
 }
 
 
+def _print_price_ingest_result(prefix: str, result: pricedb.IngestResult) -> int:
+    for message in (*result.skipped, *result.refused, *result.warnings):
+        print(message, file=sys.stderr)
+    print(
+        f"{prefix}已入庫 {result.unchanged} 批，略過 {len(result.skipped)} 批，"
+        f"拒絕 {len(result.refused)} 批，{result.invalid_products} 件商品、"
+        f"{result.invalid_fields} 個欄位改存 NULL。"
+    )
+    return 2 if result.skipped or result.refused else 0
+
+
 def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     db_path = args.price_db or args.db or pricedb.DEFAULT_DB
     try:
@@ -465,17 +478,14 @@ def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             return 0
 
         if args.command == "db-rebuild":
-            result = pricedb.rebuild_database(args.snapshots, db_path)
-            print(f"重建完成，匯入 {result.ingested} 批。")
-        else:
-            result = pricedb.ingest_directory(args.snapshots, db_path)
-            for message in (*result.skipped, *result.refused):
-                print(message, file=sys.stderr)
-            print(
-                f"匯入 {result.ingested} 批，已入庫 {result.unchanged} 批，"
-                f"略過 {len(result.skipped)} 批，拒絕 {len(result.refused)} 批。"
+            result = pricedb.rebuild_database(
+                args.snapshots, db_path, allow_skipped=args.allow_skipped, force=args.force,
             )
-        return int(bool(result.refused))
+            return _print_price_ingest_result(f"重建完成，匯入 {result.ingested} 批。", result)
+        result = pricedb.ingest_directory(args.snapshots, db_path)
+        return _print_price_ingest_result(f"匯入 {result.ingested} 批，", result)
+    except pricedb.RebuildBlocked as exc:
+        return _print_price_ingest_result("重建未發布。", exc.result)
     except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
         print(f"價格資料庫處理失敗：{exc}", file=sys.stderr)
         return 1

@@ -2,13 +2,20 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 import sqlite3
 from contextlib import closing
 from datetime import date
 from pathlib import Path
+from threading import Event
 
 import pytest
 
+from costco_tracker import pricedb
 from costco_tracker.cli import main
 from costco_tracker.pricedb import (
     PriceDB,
@@ -80,6 +87,18 @@ def snapshot(
     return run_id
 
 
+def filler(count: int) -> list[dict]:
+    return [product(f"filler-{index:03d}") for index in range(count)]
+
+
+def cli_status(*args: str) -> int:
+    try:
+        main(list(args))
+    except SystemExit as exc:
+        return exc.code
+    return 0
+
+
 def database_content(path: Path) -> dict:
     with closing(sqlite3.connect(path)) as conn:
         return {table: conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()
@@ -107,27 +126,27 @@ def test_baseline_and_idempotent_reingest(tmp_path):
         assert item["warehouse_pickup_only"] is False
         assert item["available_for_pickup"] is None
     with closing(sqlite3.connect(db)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone() == (1,)
+        assert conn.execute("PRAGMA user_version").fetchone() == (2,)
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
 def test_events_and_explicit_date_range(tmp_path):
     folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
     snapshot(folder, 1, product("a"))
-    second = snapshot(folder, 2, product("a", price=0.0, stock_status="outOfStock"), product("b"))
+    second = snapshot(folder, 2, product("a", price=70.0, stock_status="outOfStock"), product("b"))
     third = snapshot(folder, 3, product("a", price=100.0, stock_status="inStock"), product("b"))
     assert ingest_directory(folder, db).ingested == 3
 
     with PriceDB(db) as prices:
         previous = prices.recent_events(date(2026, 12, 2), 2)
         assert {(e["type"], e["run_id"], e["old_value"], e["new_value"]) for e in previous} == {
-            ("price_drop", second, 100.0, 0.0),
+            ("price_drop", second, 100.0, 70.0),
             ("out_of_stock", second, "inStock", "outOfStock"),
             ("new_arrival", second, None, None),
         }
         latest = prices.recent_events(date(2026, 12, 3), 1)
         assert {(e["type"], e["run_id"], e["old_value"], e["new_value"]) for e in latest} == {
-            ("price_rise", third, 0.0, 100.0),
+            ("price_rise", third, 70.0, 100.0),
             ("restocked", third, "outOfStock", "inStock"),
         }
         assert prices.recent_events(date(2026, 12, 3), 1, "price_drop") == []
@@ -164,19 +183,20 @@ def test_incomplete_baselines_null_values_and_unknown_stock(tmp_path):
 
 def test_disappearance_uses_two_dates_and_incomplete_sightings_reset(tmp_path):
     folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
-    baseline = snapshot(folder, 1, product("a"), product("b"))
-    snapshot(folder, 2, hour=12)
-    snapshot(folder, 2, hour=13)
+    background = filler(100)
+    baseline = snapshot(folder, 1, product("a"), product("b"), *background)
+    snapshot(folder, 2, *background, hour=12)
+    snapshot(folder, 2, *background, hour=13)
     ingest_directory(folder, db)
     with PriceDB(db) as prices:
         assert all(row["listed"] for row in prices.all_products())
         assert prices.recent_events(date(2026, 12, 2), 2) == []
 
     snapshot(folder, 3, product("b"), hour=11, complete=False)
-    fourth = snapshot(folder, 3, hour=12)
+    fourth = snapshot(folder, 3, *background, hour=12)
     ingest_directory(folder, db)
     with PriceDB(db) as prices:
-        a, b = prices.all_products()
+        a, b, *_ = prices.all_products()
         assert (a["listed"], a["last_seen_run"]) == (False, baseline)
         assert (b["listed"], b["last_seen_date"]) == (True, "2026-12-03")
         assert prices.product_history("a")["price"][0]["to_run"] == baseline
@@ -184,13 +204,13 @@ def test_disappearance_uses_two_dates_and_incomplete_sightings_reset(tmp_path):
         assert (gone["type"], gone["code"], gone["run_id"]) == ("disappeared", "a", fourth)
 
     snapshot(folder, 4, product("a"), hour=11, complete=False)
-    snapshot(folder, 4, product("a"), hour=12)
+    snapshot(folder, 4, product("a"), *background, hour=12)
     ingest_directory(folder, db)
     with PriceDB(db) as prices:
         assert [(e["type"], e["code"]) for e in prices.recent_events(date(2026, 12, 4), 1)] == [
             ("disappeared", "b"), ("reappeared", "a"),
         ]
-        a, b = prices.all_products()
+        a, b, *_ = prices.all_products()
         assert a["first_seen_run"] == baseline and a["listed"] is True
         assert b["listed"] is False and b["last_seen_date"] == "2026-12-03"
 
@@ -263,18 +283,19 @@ def test_same_day_last_interval_keeps_unpublished_price(tmp_path):
 
 def test_promotions_use_current_state_and_taipei_date(tmp_path):
     folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    background = filler(150)
     snapshot(folder, 1, product("expired", promo_end="2026-12-02T15:59:00+00:00"),
-             product("removed", promo_end="2026-12-03T00:00:00+08:00"))
+             product("removed", promo_end="2026-12-03T00:00:00+08:00"), *background)
     snapshot(folder, 2,
              product("expired", promo_end="2026-12-02T15:59:00+00:00"),
              product("removed", promo_end=None),
              product("today", promo_end="2026-12-02T16:00:00+00:00"),
              product("gone", promo_end="2026-12-04T10:00:00+08:00"),
-             product("tomorrow", promo_end="2026-12-04T05:00:00+08:00"))
+             product("tomorrow", promo_end="2026-12-04T05:00:00+08:00"), *background)
     snapshot(folder, 3, product("today", promo_end="2026-12-02T16:00:00+00:00"),
-             product("tomorrow", promo_end="2026-12-04T05:00:00+08:00"))
+             product("tomorrow", promo_end="2026-12-04T05:00:00+08:00"), *background)
     snapshot(folder, 4, product("today", promo_end="2026-12-02T16:00:00+00:00"),
-             product("tomorrow", promo_end="2026-12-04T05:00:00+08:00"))
+             product("tomorrow", promo_end="2026-12-04T05:00:00+08:00"), *background)
     ingest_directory(folder, db)
     with PriceDB(db) as prices:
         assert [p["code"] for p in prices.promotions_ending(date(2026, 12, 3), 0)] == ["today"]
@@ -301,7 +322,7 @@ def test_skips_invalid_pairs_without_losing_other_runs(tmp_path):
     duplicate = snapshot(folder, 6, product("duplicate"), product("duplicate"))
     no_data = snapshot(folder, 7, product("no_data"))
     (folder / f"{no_data}.jsonl.gz").unlink()
-    malformed = snapshot(folder, 8, product("bad", price="not a number"))
+    malformed = snapshot(folder, 8, ["bad"])
     empty = snapshot(folder, 9)
     (folder / f"{empty}.jsonl.gz").write_bytes(b"")
     valid = snapshot(folder, 10, product("valid"))
@@ -309,16 +330,15 @@ def test_skips_invalid_pairs_without_losing_other_runs(tmp_path):
     (folder / ".hidden.run.json").write_bytes(b"hidden")
     result = ingest_directory(folder, db)
     assert result.ingested == 1
-    assert len(result.skipped) == 9
+    assert len(result.skipped) == 8
     for run_id, error in [
-        (unfinished, "缺少 .run.json 完成標記"),
         (broken_meta, "無法讀取"),
         (missing_field, "缺少欄位 complete"),
         (corrupt, "無法讀取 .jsonl.gz 快照"),
         (mismatch, "快照有 1 行，unique_products 為 2"),
         (duplicate, "重複商品 code duplicate"),
         (no_data, "缺少 .jsonl.gz 快照"),
-        (malformed, "price 欄位格式不符"),
+        (malformed, "商品必須有非空的 code 字串"),
         (empty, ".jsonl.gz 快照為空檔案"),
     ]:
         assert any(message.startswith(f"略過 {run_id}：") and error in message for message in result.skipped)
@@ -424,3 +444,379 @@ def test_new_cli_uses_its_own_database_by_default_and_lists_events(tmp_path, mon
     assert "重建完成，匯入 2 批。" in capsys.readouterr().out
     main(["db-events", "--db", str(alternate), "--days", "1", "--date", "2026-12-02", "--type", "price_drop"])
     assert "2026-12-02 降價 a 商品 a（100.0 → 75.0）" in capsys.readouterr().out
+
+
+def test_ingest_nulls_bad_fields_reports_count_and_uses_sightings(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    background = filler(50)
+    snapshot(folder, 1, product("missing"), *background)
+    snapshot(folder, 2, *background)
+    bad = snapshot(
+        folder, 3, product("seen", price="bad", base_price=0, price_per_unit=-1,
+                           review_count=-3, promo_start="bad date", category_path="bad"),
+        product("zero", price=0, name="Zero"),
+        product("missing", price=-2, stock_status="inStock"), *background,
+    )
+    snapshot(folder, 4, *background)
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder)) == 0
+    out, err = capsys.readouterr()
+    assert "3 件商品、8 個欄位" in out
+    assert bad in err and "price、base_price、price_per_unit" in err
+    with PriceDB(db) as prices:
+        by_code = {item["code"]: item for item in prices.all_products()}
+        seen = by_code["seen"]
+        assert all(seen[key] is None for key in (
+            "price", "base_price", "price_per_unit", "review_count", "promo_start", "category_path",
+        ))
+        assert by_code["zero"]["name"] == "Zero" and by_code["zero"]["price"] is None
+        assert by_code["missing"]["listed"] and by_code["missing"]["last_seen_run"] == bad
+        assert prices.recent_events(date(2026, 12, 4), 4, "disappeared") == []
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT complete, absence_usable, absence_reason, invalid_products, invalid_fields "
+            "FROM runs WHERE run_id = ?", (bad,),
+        ).fetchone() == (1, 0, "invalid_fields", 3, 8)
+
+
+def test_cli_skips_refusals_and_operational_errors_have_distinct_status(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 2, product("a"))
+    invalid = snapshot(folder, 3, product("x"), unique_products=2)
+    args = ("--db", str(db), "--snapshots", str(folder))
+    assert cli_status("db-ingest", *args) == 2
+    out, err = capsys.readouterr()
+    assert "略過 1 批" in out and invalid in err
+    older = snapshot(folder, 1, product("old"))
+    assert cli_status("db-ingest", *args) == 2
+    out, err = capsys.readouterr()
+    assert "拒絕 1 批" in out and older in err
+    assert cli_status("db-ingest", "--db", str(db), "--snapshots", str(folder / "missing")) == 1
+    assert "價格資料庫處理失敗" in capsys.readouterr().err
+
+
+def test_unfinished_pair_is_silent_and_rebuild_allow_skipped_is_explicit(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    unfinished = snapshot(folder, 2, product("unfinished"))
+    (folder / f"{unfinished}.run.json").unlink()
+    args = ("--db", str(db), "--snapshots", str(folder))
+    assert cli_status("db-ingest", *args) == 0
+    assert cli_status("db-rebuild", *args) == 0
+    assert unfinished not in "".join(capsys.readouterr())
+
+    old = db.read_bytes()
+    invalid = snapshot(folder, 3, product("bad"), unique_products=2)
+    valid = snapshot(folder, 4, product("valid"))
+    assert cli_status("db-rebuild", *args) == 2
+    out, err = capsys.readouterr()
+    assert "重建未發布" in out and "略過 1 批" in out and invalid in err
+    assert db.read_bytes() == old
+    assert cli_status("db-rebuild", *args, "--allow-skipped") == 2
+    out, err = capsys.readouterr()
+    assert "重建完成" in out and "略過 1 批" in out and invalid in err
+    assert [row[1] for row in database_content(db)["runs"]] == ["20261201T120000", valid]
+
+
+def test_rebuild_refuses_to_drop_old_run_ids_without_force(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    earlier = snapshot(folder, 1, product("a"))
+    later = snapshot(folder, 3, product("a", price=90))
+    ingest_directory(folder, db)
+    (folder / f"{earlier}.run.json").unlink()
+    old = db.read_bytes()
+    args = ("--db", str(db), "--snapshots", str(folder))
+    assert cli_status("db-rebuild", *args) == 2
+    out, err = capsys.readouterr()
+    assert "重建未發布" in out and "原資料庫有 1 批" in err and earlier in err
+    assert db.read_bytes() == old
+    assert cli_status("db-rebuild", *args, "--force") == 0
+    assert [row[1] for row in database_content(db)["runs"]] == [later]
+
+
+def test_rebuild_recovers_other_schema_versions_and_recognizable_corruption(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    ingest_directory(folder, db)
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("PRAGMA user_version = 999")
+    assert rebuild_database(folder, db).ingested == 1
+    with PriceDB(db) as prices:
+        assert prices.all_products()[0]["name"] == "商品 a"
+
+    db.write_bytes(b"SQLite format 3\0" + b"\0" * 70)
+    assert rebuild_database(folder, db).ingested == 1
+    with PriceDB(db) as prices:
+        assert prices.all_products()[0]["code"] == "a"
+
+    original = b"This is not a SQLite database."
+    db.write_bytes(original)
+    assert cli_status("db-rebuild", "--db", str(db), "--snapshots", str(folder), "--force") == 1
+    assert "SQLite" in capsys.readouterr().err
+    assert db.read_bytes() == original
+
+
+def killed_writer(db: Path) -> Path:
+    command = (
+        "import os, sqlite3, sys\n"
+        "conn = sqlite3.connect(sys.argv[1])\n"
+        "conn.execute('PRAGMA cache_size = 1')\n"
+        "conn.execute('BEGIN IMMEDIATE')\n"
+        "conn.execute(\"UPDATE products SET name = 'uncommitted' || hex(zeroblob(4000))\")\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([sys.executable, "-c", command, str(db)], check=True)
+    journal = db.with_name(db.name + "-journal")
+    assert journal.read_bytes().startswith(bytes.fromhex("d9d505f920a163d7"))
+    return journal
+
+
+def test_hot_journal_reader_diagnosis_and_rebuild_recovery(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, *filler(50))
+    ingest_directory(folder, db)
+    journal = killed_writer(db)
+    try:
+        with PriceDB(db) as prices:
+            assert prices.all_products()[0]["name"] == "商品 filler-000"
+    except PriceDBError as exc:
+        assert "db-ingest" in str(exc)
+    assert ingest_directory(folder, db).unchanged == 1
+    assert not journal.exists()
+    journal = killed_writer(db)
+    assert rebuild_database(folder, db).ingested == 1
+    assert not journal.exists()
+    with PriceDB(db) as prices:
+        assert prices.all_products()[0]["name"] == "商品 filler-000"
+
+
+def test_rebuild_sidecars_quarantined_and_restored_if_publication_fails(tmp_path, monkeypatch):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    ingest_directory(folder, db)
+    snapshot(folder, 2, product("a", price=85))
+    original = db.read_bytes()
+    sidecars = [db.with_name(db.name + suffix) for suffix in ("-journal", "-wal", "-shm")]
+    replace = os.replace
+    existing_runs = pricedb._existing_runs
+
+    def leave_stale_sidecars(db, result):
+        runs = existing_runs(db, result)
+        for sidecar in sidecars:
+            sidecar.write_bytes(b"stale")
+        return runs
+
+    def fail_publish(source, target):
+        if Path(target) == db:
+            assert all(not path.exists() for path in sidecars)
+            raise OSError("test publication failure")
+        replace(source, target)
+
+    # SQLite may remove stale files during inspection. Leave them after that
+    # step to exercise the fallback quarantine and rollback paths explicitly.
+    monkeypatch.setattr(pricedb, "_existing_runs", leave_stale_sidecars)
+    with monkeypatch.context() as patch:
+        patch.setattr(pricedb.os, "replace", fail_publish)
+        with pytest.raises(OSError, match="test publication failure"):
+            rebuild_database(folder, db)
+    assert db.read_bytes() == original
+    assert all(path.read_bytes() == b"stale" for path in sidecars)
+    assert rebuild_database(folder, db).ingested == 2
+    assert all(not path.exists() for path in sidecars)
+
+
+def test_rebuild_history_guard_reads_committed_runs_from_wal(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    ingest_directory(folder, db)
+    command = (
+        "import os, sqlite3, sys\n"
+        "conn = sqlite3.connect(sys.argv[1])\n"
+        "assert conn.execute('PRAGMA journal_mode = WAL').fetchone() == ('wal',)\n"
+        "conn.execute('UPDATE runs SET run_id = ?', ('committed-in-wal',))\n"
+        "conn.commit()\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([sys.executable, "-c", command, str(db)], check=True)
+    wal = db.with_name(db.name + "-wal")
+    assert wal.stat().st_size > 32
+    with pytest.raises(PriceDBError, match="原資料庫有 1 批不在本次快照：committed-in-wal"):
+        rebuild_database(folder, db)
+    assert database_content(db)["runs"][0][1] == "committed-in-wal"
+    assert rebuild_database(folder, db, force=True).ingested == 1
+    assert not wal.exists()
+
+
+def test_absence_requires_all_three_quality_checks(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    background = filler(100)
+    first = snapshot(folder, 1, *background)
+    total_mismatch = snapshot(folder, 2, *background, total_results=101)
+    shrunk = snapshot(folder, 3, *background[:96])
+    too_many = snapshot(folder, 4, *background[:97])
+    first_missing = snapshot(folder, 5, *background[:98])
+    intermediate = snapshot(folder, 6, *background[:96])
+    second_missing = snapshot(folder, 7, *background[:96])
+
+    ingest_directory(folder, db)
+    with closing(sqlite3.connect(db)) as conn:
+        results = dict((row[0], row[1:]) for row in conn.execute(
+            """SELECT run_id, absence_usable, absence_reason, previous_absence_unique_products,
+                      listed_products, newly_missing_products FROM runs"""
+        ))
+    assert results == {
+        first: (1, None, None, 0, 0),
+        total_mismatch: (0, "below_total_results", 100, 100, 0),
+        shrunk: (0, "below_previous_size", 100, 100, 4),
+        too_many: (0, "too_many_missing", 100, 100, 3),
+        first_missing: (1, None, 100, 100, 2),
+        intermediate: (1, None, 98, 100, 2),
+        second_missing: (1, None, 96, 98, 0),
+    }
+    with PriceDB(db) as prices:
+        events = prices.recent_events(date(2026, 12, 7), 7, "disappeared")
+        assert [(event["run_id"], event["code"]) for event in events] == [
+            (second_missing, "filler-096"), (second_missing, "filler-097"),
+            (intermediate, "filler-098"), (intermediate, "filler-099"),
+        ]
+
+
+def test_reappearance_splits_unchanged_histories_and_exposes_last_sighting(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    background = filler(50)
+    first = snapshot(folder, 1, product("a", price=100), *background)
+    last = snapshot(folder, 2, product("a", price=80), *background)
+    snapshot(folder, 3, *background)
+    snapshot(folder, 4, *background)
+    ingest_directory(folder, db)
+    with PriceDB(db) as prices:
+        assert ["a"] == [row["code"] for row in prices.all_products() if not row["listed"]]
+        assert prices.current_all_time_lows() == []
+        [gone] = prices.recent_events(date(2026, 12, 4), 1, "disappeared")
+        assert gone["last_seen_run"] == last
+        assert gone["last_seen_date"] == "2026-12-02"
+
+    again = snapshot(folder, 5, product("a", price=80), *background)
+    ingest_directory(folder, db)
+    with PriceDB(db) as prices:
+        histories = prices.product_history("a")
+        for state, rows in histories.items():
+            assert [(row["from_run"], row["to_run"]) for row in rows[-2:]] == [
+                (last if state == "price" else first, last), (again, again),
+            ]
+        assert [row["code"] for row in prices.current_all_time_lows()] == ["a"]
+        [gone] = prices.recent_events(date(2026, 12, 5), 2, "disappeared")
+        assert gone["last_seen_run"] == last
+
+
+def test_taipei_midnight_and_promotion_start_filter(tmp_path):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(
+        folder, 1,
+        product("future", promo_start="2026-12-02T16:00:00Z", promo_end="2026-12-03T16:00:00Z"),
+        product("started", promo_start="2026-12-02T15:59:59Z", promo_end="2026-12-03T16:00:00Z"),
+        product("unknown", promo_end="2026-12-03T16:00:00Z"),
+        started_at="2026-12-01T16:00:00Z",
+    )
+    ingest_directory(folder, db)
+    with PriceDB(db) as prices:
+        products = {row["code"]: row for row in prices.all_products()}
+        assert {row["first_seen_date"] for row in products.values()} == {"2026-12-02"}
+        assert products["future"]["promo_start_date"] == "2026-12-03"
+        assert [row["code"] for row in prices.promotions_ending(date(2026, 12, 2), 2)] == [
+            "started", "unknown",
+        ]
+        assert [row["code"] for row in prices.promotions_ending(date(2026, 12, 3), 1)] == [
+            "future", "started", "unknown",
+        ]
+
+
+def test_rebuild_mode_stale_temp_cleanup_and_atomic_replace(tmp_path, monkeypatch):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    first = snapshot(folder, 1, product("a"))
+    ingest_directory(folder, db)
+    original = db.read_bytes()
+    snapshot(folder, 2, product("a", price=80))
+    stale = db.with_name(f".{db.name}.stale.tmp")
+    active = db.with_name(f".{db.name}.recent.tmp")
+    unrelated = db.with_name(".unrelated.db.stale.tmp")
+    for path in (stale, active, unrelated):
+        path.touch()
+    old_time = time.time() - 3601
+    for path in (stale, unrelated):
+        os.utime(path, (old_time, old_time))
+    replace = os.replace
+    replaced = []
+
+    def inspect_replace(source, target):
+        if Path(target) == db:
+            assert not stale.exists()
+            assert Path(source).parent == db.parent
+            assert db.read_bytes() == original
+            assert database_content(Path(source))["runs"][0][1] == first
+            assert len(database_content(Path(source))["runs"]) == 2
+            replaced.append(target)
+        replace(source, target)
+
+    monkeypatch.setattr(pricedb.os, "replace", inspect_replace)
+    with db.open("rb") as old_handle:
+        rebuild_database(folder, db)
+        assert old_handle.read() == original
+    assert replaced == [db]
+    assert db.stat().st_mode & 0o777 == 0o644
+    assert active.exists() and unrelated.exists()
+
+
+def test_rebuild_validates_every_pair_before_first_sql_run(tmp_path, monkeypatch):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    first = snapshot(folder, 1, product("a"))
+    bad = snapshot(folder, 2, product("bad"), unique_products=2)
+    third = snapshot(folder, 3, product("z"))
+    read_products, ingest_run = pricedb._read_products, pricedb._ingest_run
+    checked, ingested = set(), []
+
+    def track_validation(folder, run):
+        checked.add(run.run_id)
+        return read_products(folder, run)
+
+    def check_before_ingest(conn, run, records):
+        assert checked == {first, bad, third}
+        ingested.append(run.run_id)
+        return ingest_run(conn, run, records)
+
+    monkeypatch.setattr(pricedb, "_read_products", track_validation)
+    monkeypatch.setattr(pricedb, "_ingest_run", check_before_ingest)
+    with pytest.raises(PriceDBError):
+        rebuild_database(folder, db)
+    assert checked == {first, bad, third}
+    assert not ingested and not db.exists()
+
+
+def test_directory_lock_serializes_two_writers(tmp_path, monkeypatch):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    snapshot(folder, 1, product("a"))
+    started, release, second_started = Event(), Event(), Event()
+    ingest_run = pricedb._ingest_run
+
+    def pause_first(conn, run, records):
+        if not started.is_set():
+            started.set()
+            assert release.wait(5)
+        return ingest_run(conn, run, records)
+
+    def second_writer():
+        second_started.set()
+        return ingest_directory(folder, db)
+
+    monkeypatch.setattr(pricedb, "_ingest_run", pause_first)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(ingest_directory, folder, db)
+        try:
+            assert started.wait(5)
+            second = pool.submit(second_writer)
+            assert second_started.wait(5)
+            with pytest.raises(TimeoutError):
+                second.result(timeout=0.1)
+        finally:
+            release.set()
+        assert first.result(timeout=5).ingested == 1
+        assert second.result(timeout=5).unchanged == 1

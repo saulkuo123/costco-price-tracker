@@ -6,11 +6,14 @@ import gzip
 import json
 import math
 import os
+import shutil
 import sqlite3
+import stat
 import tempfile
+import time
 import zlib
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -20,8 +23,10 @@ from zoneinfo import ZoneInfo
 DEFAULT_DB = "data/prices.db"
 DEFAULT_SNAPSHOTS = "data/snapshots"
 TAIPEI = ZoneInfo("Asia/Taipei")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 APPLICATION_ID = 0x43505450  # CPTP
+_SIDECARS = ("-journal", "-wal", "-shm")
+_SAMPLE_LIMIT = 5
 EVENT_TYPES = (
     "price_drop", "price_rise", "out_of_stock", "restocked",
     "new_arrival", "disappeared", "reappeared",
@@ -35,7 +40,7 @@ _PRODUCT_FIELDS = (
 _HISTORY_FIELDS = {
     "price_history": (
         "price", "base_price", "discount_amount", "promo_start", "promo_end",
-        "price_per_unit", "hide_price", "promo_end_date",
+        "price_per_unit", "hide_price", "promo_start_date", "promo_end_date",
     ),
     "stock_history": ("stock_status", "purchasable"),
     "rating_history": ("average_rating", "review_count"),
@@ -52,7 +57,14 @@ CREATE TABLE runs (
     complete INTEGER NOT NULL CHECK (complete IN (0, 1)),
     total_results INTEGER,
     unique_products INTEGER NOT NULL,
-    stop_reason TEXT NOT NULL
+    stop_reason TEXT NOT NULL,
+    absence_usable INTEGER NOT NULL DEFAULT 0 CHECK (absence_usable IN (0, 1)),
+    absence_reason TEXT,
+    previous_absence_unique_products INTEGER,
+    listed_products INTEGER,
+    newly_missing_products INTEGER,
+    invalid_products INTEGER NOT NULL,
+    invalid_fields INTEGER NOT NULL
 );
 CREATE TABLE products (
     code TEXT PRIMARY KEY NOT NULL,
@@ -84,6 +96,7 @@ CREATE TABLE price_history (
     promo_end TEXT,
     price_per_unit REAL,
     hide_price INTEGER,
+    promo_start_date TEXT,
     promo_end_date TEXT,
     PRIMARY KEY (code, from_run)
 ) WITHOUT ROWID;
@@ -109,9 +122,11 @@ CREATE TABLE events (
     type TEXT NOT NULL,
     old_value,
     new_value,
+    last_seen_run INTEGER REFERENCES runs,
     PRIMARY KEY (run_no, code, type)
 ) WITHOUT ROWID;
 CREATE INDEX runs_by_date ON runs (crawl_date, run_no);
+CREATE INDEX absence_baselines ON runs (run_no) WHERE absence_usable = 1;
 CREATE INDEX events_by_type ON events (type, run_no);
 CREATE INDEX observed_prices ON price_history (code, price, from_run) WHERE price IS NOT NULL;
 CREATE INDEX promotions_by_end ON price_history (promo_end_date) WHERE promo_end_date IS NOT NULL;
@@ -153,11 +168,30 @@ class IngestResult:
     unchanged: int = 0
     skipped: list[str] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    invalid_products: int = 0
+    invalid_fields: int = 0
 
 
-def _connect(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
-    target = path.resolve().as_uri() + "?mode=ro" if read_only else path
-    conn = sqlite3.connect(target, uri=read_only)
+class RebuildBlocked(PriceDBError):
+    """Skipped or refused runs prevented publishing a rebuild."""
+
+    def __init__(self, result: IngestResult) -> None:
+        self.result = result
+        super().__init__("\n".join(result.skipped + result.refused))
+
+
+@dataclass
+class _Batch:
+    records: list[dict[str, Any]] = field(default_factory=list)
+    invalid_products: int = 0
+    invalid_fields: int = 0
+    invalid_samples: list[str] = field(default_factory=list)
+
+
+def _connect(path: Path, *, mode: str = "rwc") -> sqlite3.Connection:
+    target = f"{path.resolve().as_uri()}?mode={mode}"
+    conn = sqlite3.connect(target, uri=True)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -168,6 +202,8 @@ def _check_schema(conn: sqlite3.Connection, *, initialize: bool = False) -> None
     app_id = conn.execute("PRAGMA application_id").fetchone()[0]
     if version == SCHEMA_VERSION and app_id == APPLICATION_ID:
         return
+    if app_id == APPLICATION_ID:
+        raise PriceDBError(f"價格資料庫 schema 版本為 {version}，請執行 db-rebuild 重建。")
     if (
         initialize and version == 0 and app_id == 0
         and not conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
@@ -198,7 +234,7 @@ def _number(value: Any) -> bool:
 
 
 def _timestamp(value: Any) -> datetime:
-    if not isinstance(value, str):
+    if not _text(value):
         raise ValueError("必須為含時區的 ISO 日期時間")
     parsed = datetime.fromisoformat(value)
     if parsed.utcoffset() is None:
@@ -212,8 +248,8 @@ def _read_run(folder: Path, run_id: str) -> _Run:
     path = folder / f"{run_id}.run.json"
     try:
         meta = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise SnapshotError("缺少 .run.json 完成標記") from exc
+    except FileNotFoundError:
+        raise
     except (OSError, ValueError, RecursionError) as exc:
         raise SnapshotError(f"無法讀取 {path.name}（{exc}）") from exc
     if not isinstance(meta, dict):
@@ -249,17 +285,17 @@ def _read_run(folder: Path, run_id: str) -> _Run:
 
 
 def _snapshot_runs(folder: Path, result: IngestResult) -> list[_Run]:
-    run_ids = set()
-    for path in folder.iterdir():
-        if path.name.startswith("."):
-            continue
-        for suffix in (".run.json", ".jsonl.gz"):
-            if path.name.endswith(suffix):
-                run_ids.add(path.name.removesuffix(suffix))
+    # The crawler writes metadata last. A gzip alone may be an active crawl.
+    run_ids = [
+        path.name.removesuffix(".run.json") for path in folder.iterdir()
+        if not path.name.startswith(".") and path.name.endswith(".run.json")
+    ]
     runs = []
     for run_id in sorted(run_ids):
         try:
             runs.append(_read_run(folder, run_id))
+        except FileNotFoundError:
+            continue
         except SnapshotError as exc:
             result.skipped.append(f"略過 {run_id}：{exc}")
     return sorted(runs, key=lambda run: (run.started_at_utc, run.run_id))
@@ -267,48 +303,54 @@ def _snapshot_runs(folder: Path, result: IngestResult) -> list[_Run]:
 
 _TEXT_FIELDS = (
     "name", "english_name", "url", "image_url", "unit_type", "currency", "stock_status",
-    "promo_start", "promo_end",
 )
 _BOOL_FIELDS = (
     "warehouse_pickup_only", "warehouse_fulfilled", "available_for_pickup",
     "is_base_product", "purchasable", "hide_price",
 )
 _NUMBER_FIELDS = ("price", "base_price", "discount_amount", "price_per_unit", "average_rating")
+_POSITIVE_PRICE_FIELDS = {"price", "base_price", "price_per_unit"}
 _COUNT_FIELDS = ("max_order_quantity", "review_count")
 
 
-def _read_product(line: str) -> dict[str, Any]:
+def _read_product(line: str) -> tuple[dict[str, Any], list[str]]:
     record = json.loads(line)
     if not isinstance(record, dict) or not _text(record.get("code")) or not record["code"].strip():
         raise ValueError("商品必須有非空的 code 字串")
+    invalid = []
     for fields, valid in (
         (_TEXT_FIELDS, _text), (_BOOL_FIELDS, lambda value: type(value) is bool),
         (_NUMBER_FIELDS, _number), (_COUNT_FIELDS, _count),
     ):
         for key in fields:
-            if record.get(key) is not None and not valid(record[key]):
-                raise ValueError(f"{key} 欄位格式不符")
+            value = record.get(key)
+            if value is not None and (not valid(value) or (key in _POSITIVE_PRICE_FIELDS and value <= 0)):
+                invalid.append(key)
+                record[key] = None
     category = record.get("category_path")
     if category is not None:
         if not isinstance(category, list) or not all(map(_text, category)):
-            raise ValueError("category_path 必須為字串陣列或 null")
-        record["category_path"] = json.dumps(category, ensure_ascii=False, separators=(",", ":"))
+            invalid.append("category_path")
+            record["category_path"] = None
+        else:
+            record["category_path"] = json.dumps(category, ensure_ascii=False, separators=(",", ":"))
     for key in _NUMBER_FIELDS:
         if record.get(key) is not None:
             record[key] = float(record[key])
-    promo_end = record.get("promo_end")
-    record["promo_end_date"] = (
-        _timestamp(promo_end).astimezone(TAIPEI).date().isoformat()
-        if promo_end is not None else None
-    )
-    if record.get("promo_start") is not None:
-        _timestamp(record["promo_start"])
-    return record
+    for key in ("promo_start", "promo_end"):
+        value = record.get(key)
+        if value is not None:
+            try:
+                record[f"{key}_date"] = _timestamp(value).astimezone(TAIPEI).date().isoformat()
+            except (ValueError, OverflowError):
+                invalid.append(key)
+                record[key] = None
+    return record, invalid
 
 
-def _read_products(folder: Path, run: _Run) -> list[dict[str, Any]]:
+def _read_products(folder: Path, run: _Run) -> _Batch:
     path = folder / f"{run.run_id}.jsonl.gz"
-    records = []
+    batch = _Batch()
     codes = set()
     try:
         if path.stat().st_size == 0:
@@ -316,27 +358,33 @@ def _read_products(folder: Path, run: _Run) -> list[dict[str, Any]]:
         with gzip.open(path, "rt", encoding="utf-8") as source:
             for line_no, line in enumerate(source, start=1):
                 try:
-                    record = _read_product(line)
+                    record, invalid = _read_product(line)
                     code = record["code"]
                     if code in codes:
                         raise ValueError(f"重複商品 code {code}")
                 except (ValueError, OverflowError, RecursionError) as exc:
                     raise SnapshotError(f"快照第 {line_no} 行無效（{exc}）") from exc
                 codes.add(code)
-                records.append(record)
+                batch.records.append(record)
+                if invalid:
+                    batch.invalid_products += 1
+                    batch.invalid_fields += len(invalid)
+                    if len(batch.invalid_samples) < _SAMPLE_LIMIT:
+                        batch.invalid_samples.append(f"第 {line_no} 行（{'、'.join(invalid)}）")
     except FileNotFoundError as exc:
         raise SnapshotError("缺少 .jsonl.gz 快照") from exc
     except (OSError, EOFError, UnicodeError, zlib.error) as exc:
         raise SnapshotError(f"無法讀取 .jsonl.gz 快照（{exc}）") from exc
-    if len(records) != run.unique_products:
+    if len(batch.records) != run.unique_products:
         raise SnapshotError(
-            f"快照有 {len(records)} 行，unique_products 為 {run.unique_products}"
+            f"快照有 {len(batch.records)} 行，unique_products 為 {run.unique_products}"
         )
-    return records
+    return batch
 
 
 def _record_state(
     conn: sqlite3.Connection, table: str, code: str, run_no: int, record: dict[str, Any],
+    *, reappeared: bool,
 ) -> sqlite3.Row | None:
     fields = _HISTORY_FIELDS[table]
     values = tuple(record.get(field) for field in fields)
@@ -344,7 +392,7 @@ def _record_state(
         f"SELECT from_run, {', '.join(fields)} FROM {table} "
         "WHERE code = ? ORDER BY from_run DESC LIMIT 1", (code,),
     ).fetchone()
-    if old_row is not None and tuple(old_row)[1:] == values:
+    if old_row is not None and not reappeared and tuple(old_row)[1:] == values:
         conn.execute(
             f"UPDATE {table} SET to_run = ? WHERE code = ? AND from_run = ?",
             (run_no, code, old_row["from_run"]),
@@ -374,16 +422,17 @@ def _record_product(
 ) -> None:
     code = record["code"]
     old_product = conn.execute("SELECT listed FROM products WHERE code = ?", (code,)).fetchone()
+    reappeared = old_product is not None and not old_product["listed"]
     conn.execute(
         _PRODUCT_UPSERT, (code, *(record.get(key) for key in _PRODUCT_FIELDS), run_no, run_no),
     )
-    old_price = _record_state(conn, "price_history", code, run_no, record)
-    old_stock = _record_state(conn, "stock_history", code, run_no, record)
-    _record_state(conn, "rating_history", code, run_no, record)
+    old_price = _record_state(conn, "price_history", code, run_no, record, reappeared=reappeared)
+    old_stock = _record_state(conn, "stock_history", code, run_no, record, reappeared=reappeared)
+    _record_state(conn, "rating_history", code, run_no, record, reappeared=reappeared)
     if old_product is None:
         if had_complete_run:
             _add_event(conn, run_no, code, "new_arrival")
-    elif not old_product["listed"]:
+    elif reappeared:
         _add_event(conn, run_no, code, "reappeared")
 
     current_price = record.get("price")
@@ -403,8 +452,8 @@ def _record_product(
 
 def _record_absences(conn: sqlite3.Connection, run_no: int, crawl_date: str) -> None:
     conn.execute(
-        """INSERT INTO events (run_no, code, type)
-           SELECT ?, code, 'disappeared' FROM products
+        """INSERT INTO events (run_no, code, type, last_seen_run)
+           SELECT ?, code, 'disappeared', last_seen_run FROM products
            WHERE listed = 1 AND last_seen_run < ? AND missing_since_date < ?""",
         (run_no, run_no, crawl_date),
     )
@@ -428,22 +477,96 @@ def _run_status(conn: sqlite3.Connection, run: _Run) -> str:
     return "new"
 
 
-def _ingest_run(conn: sqlite3.Connection, run: _Run, records: list[dict[str, Any]]) -> None:
+_ABSENCE_REASONS = {
+    "incomplete_crawl": "抓取批次不完整",
+    "invalid_fields": "有商品欄位格式不符",
+    "below_total_results": "商品數低於回報總數，或回報未提供總數",
+    "below_previous_size": "商品數低於前一有效批次的 97%",
+    "too_many_missing": "新缺席商品超過先前在架商品的 2%",
+}
+
+
+def _absence_reason(
+    run: _Run, batch: _Batch, previous: int | None, listed: int, newly_missing: int,
+) -> str | None:
+    if batch.invalid_fields:
+        return "invalid_fields"
+    if not run.complete:
+        return "incomplete_crawl"
+    if run.total_results is None or run.unique_products < run.total_results:
+        return "below_total_results"
+    if previous is not None and run.unique_products * 100 < previous * 97:
+        return "below_previous_size"
+    if newly_missing * 100 > listed * 2:
+        return "too_many_missing"
+    return None
+
+
+def _ingest_run(conn: sqlite3.Connection, run: _Run, batch: _Batch) -> str | None:
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         had_complete_run = conn.execute("SELECT 1 FROM runs WHERE complete = 1 LIMIT 1").fetchone()
+        previous = conn.execute(
+            "SELECT unique_products FROM runs WHERE absence_usable = 1 ORDER BY run_no DESC LIMIT 1"
+        ).fetchone()
+        previous_count = previous["unique_products"] if previous is not None else None
+        # Use the existing catalog as the denominator so a wave of new listings
+        # cannot hide the loss of existing products.
+        listed = conn.execute("SELECT COUNT(*) FROM products WHERE listed = 1").fetchone()[0]
         run_no = conn.execute(
             """INSERT INTO runs (
                    run_id, started_at, finished_at, started_at_utc, crawl_date, complete,
-                   total_results, unique_products, stop_reason
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   total_results, unique_products, stop_reason, invalid_products, invalid_fields
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (run.run_id, run.started_at, run.finished_at, run.started_at_utc, run.crawl_date,
-             run.complete, run.total_results, run.unique_products, run.stop_reason),
+             run.complete, run.total_results, run.unique_products, run.stop_reason,
+             batch.invalid_products, batch.invalid_fields),
         ).lastrowid
-        for record in records:
+        for record in batch.records:
             _record_product(conn, run_no, record, had_complete_run is not None)
-        if run.complete:
+        newly_missing = conn.execute(
+            """SELECT COUNT(*) FROM products
+               WHERE listed = 1 AND last_seen_run < ? AND missing_since_date IS NULL""",
+            (run_no,),
+        ).fetchone()[0]
+        reason = _absence_reason(run, batch, previous_count, listed, newly_missing)
+        conn.execute(
+            """UPDATE runs SET absence_usable = ?, absence_reason = ?,
+                   previous_absence_unique_products = ?, listed_products = ?, newly_missing_products = ?
+               WHERE run_no = ?""",
+            (reason is None, reason, previous_count, listed, newly_missing, run_no),
+        )
+        if reason is None:
             _record_absences(conn, run_no, run.crawl_date)
+    if reason is not None and (run.complete or batch.invalid_fields):
+        return (
+            f"{run.run_id} 不計入缺席判定：{_ABSENCE_REASONS[reason]}"
+            f"（商品 {run.unique_products}／回報 {run.total_results}，"
+            f"前一有效批次 {previous_count}，新缺席 {newly_missing}／先前在架 {listed}）"
+        )
+    return None
+
+
+def _commit_batch(conn: sqlite3.Connection, run: _Run, batch: _Batch, result: IngestResult) -> None:
+    warning = _ingest_run(conn, run, batch)
+    result.ingested += 1
+    result.invalid_products += batch.invalid_products
+    result.invalid_fields += batch.invalid_fields
+    if warning is not None:
+        result.warnings.append(warning)
+    if batch.invalid_fields:
+        result.warnings.append(
+            f"{run.run_id} 有 {batch.invalid_products} 件商品、{batch.invalid_fields} 個欄位"
+            f"改存 NULL：{'、'.join(batch.invalid_samples)}"
+        )
+
+
+def _validated_batch(folder: Path, run: _Run, result: IngestResult) -> _Batch | None:
+    try:
+        return _read_products(folder, run)
+    except SnapshotError as exc:
+        result.skipped.append(f"略過 {run.run_id}：{exc}")
+        return None
 
 
 def _ingest_directory(conn: sqlite3.Connection, folder: Path) -> IngestResult:
@@ -453,31 +576,43 @@ def _ingest_directory(conn: sqlite3.Connection, folder: Path) -> IngestResult:
         if status == "unchanged":
             result.unchanged += 1
             continue
-        try:
-            records = _read_products(folder, run)
-        except SnapshotError as exc:
-            result.skipped.append(f"略過 {run.run_id}：{exc}")
+        batch = _validated_batch(folder, run, result)
+        if batch is None:
             continue
         if status == "refused":
             result.refused.append(f"拒絕 {run.run_id}：早於最新入庫批次，請執行 db-rebuild 重建。")
             continue
-        _ingest_run(conn, run, records)
-        result.ingested += 1
+        _commit_batch(conn, run, batch, result)
     return result
 
 
 @contextmanager
-def _writer_lock(directory: Path) -> Iterator[None]:
-    # Coordinate incremental writers and atomic rebuild publication, including first creation.
-    # Keep the lock on the directory so replacing the database never replaces the lock.
-    from fcntl import LOCK_EX, flock
+def _database_lock(directory: Path, *, exclusive: bool = False) -> Iterator[None]:
+    # Lock the directory so replacing the database does not replace the lock.
+    # Read connections share the lock and cannot see a partially moved journal.
+    from fcntl import LOCK_EX, LOCK_SH, flock
 
     fd = os.open(directory, os.O_RDONLY)
     try:
-        flock(fd, LOCK_EX)
+        flock(fd, LOCK_EX if exclusive else LOCK_SH)
         yield
     finally:
         os.close(fd)
+
+
+def _sidecar(db: Path, suffix: str) -> Path:
+    return db.with_name(db.name + suffix)
+
+
+def _clean_staged_files(db: Path) -> None:
+    cutoff = time.time() - 3600
+    prefix = f".{db.name}."
+    suffixes = (".tmp", *(".tmp" + suffix for suffix in _SIDECARS))
+    for path in db.parent.iterdir():
+        if path.name.startswith(prefix) and path.name.endswith(suffixes):
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_mtime < cutoff:
+                path.unlink()
 
 
 def ingest_directory(
@@ -485,34 +620,128 @@ def ingest_directory(
 ) -> IngestResult:
     folder, db = Path(snapshots), Path(db_path)
     db.parent.mkdir(parents=True, exist_ok=True)
-    with _writer_lock(db.parent), closing(_connect(db)) as conn:
-        _check_schema(conn, initialize=True)
-        return _ingest_directory(conn, folder)
+    with _database_lock(db.parent, exclusive=True):
+        _clean_staged_files(db)
+        with closing(_connect(db)) as conn:
+            _check_schema(conn, initialize=True)
+            return _ingest_directory(conn, folder)
+
+
+def _read_existing_runs(db: Path) -> set[str]:
+    with closing(_connect(db, mode="rw")) as conn:
+        app_id = conn.execute("PRAGMA application_id").fetchone()[0]
+        if app_id == APPLICATION_ID:
+            columns = conn.execute("PRAGMA table_info(runs)")
+            if any(column["name"] == "run_id" for column in columns):
+                return {row["run_id"] for row in conn.execute("SELECT run_id FROM runs")}
+            return set()
+        if (
+            app_id == 0 and conn.execute("PRAGMA user_version").fetchone()[0] == 0
+            and not conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
+        ):
+            return set()
+    raise PriceDBError("無法使用此價格資料庫：目標是其他有效的 SQLite 資料庫。")
+
+
+def _existing_runs(db: Path, result: IngestResult) -> set[str]:
+    try:
+        with db.open("rb") as source:
+            header = source.read(100)
+    except FileNotFoundError:
+        return set()
+    if not header:
+        return set()
+
+    ours = len(header) >= 72 and int.from_bytes(header[68:72], "big") == APPLICATION_ID
+    if not ours and not header.startswith(b"SQLite format 3\0"):
+        raise PriceDBError("目標檔案沒有可辨識的 SQLite 標頭，無法重建。")
+
+    try:
+        if ours:
+            # Opening read-write lets SQLite recover a hot journal before we
+            # inspect the committed run IDs or move leftover sidecars.
+            return _read_existing_runs(db)
+        # Probe an unrecognized SQLite file on a copy. Opening the target in
+        # write mode could otherwise recover a foreign database's hot journal.
+        with tempfile.TemporaryDirectory(prefix="pricedb-probe-") as scratch:
+            probe = Path(scratch) / db.name
+            shutil.copyfile(db, probe)
+            for suffix in ("-journal", "-wal"):
+                original = _sidecar(db, suffix)
+                if original.exists():
+                    shutil.copyfile(original, _sidecar(probe, suffix))
+            return _read_existing_runs(probe)
+    except sqlite3.DatabaseError as exc:
+        if (getattr(exc, "sqlite_errorcode", 0) & 0xFF) not in (
+            sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
+        ):
+            raise
+        result.warnings.append("原資料庫毀損，無法核對原有批次。")
+        return set()
+
+
+def _publish_rebuild(staged: Path, db: Path) -> None:
+    os.chmod(staged, 0o644)
+    quarantined = []
+    # SQLite already recovered any readable target. Move remaining sidecars
+    # off the target path before publishing, and restore them on failure.
+    try:
+        for suffix in _SIDECARS:
+            original, aside = _sidecar(db, suffix), _sidecar(staged, suffix)
+            try:
+                original.rename(aside)
+            except FileNotFoundError:
+                continue
+            quarantined.append((original, aside))
+        os.replace(staged, db)
+    except BaseException:
+        for original, aside in reversed(quarantined):
+            aside.rename(original)
+        raise
+    for _, aside in quarantined:
+        aside.unlink()
 
 
 def rebuild_database(
     snapshots: str | Path = DEFAULT_SNAPSHOTS, db_path: str | Path = DEFAULT_DB,
+    *, allow_skipped: bool = False, force: bool = False,
 ) -> IngestResult:
-    """Publish a replacement only if the whole available snapshot set is valid."""
+    """Validate snapshots before building and publish with a single replace."""
     folder, db = Path(snapshots), Path(db_path)
     db.parent.mkdir(parents=True, exist_ok=True)
-    with _writer_lock(db.parent):
+    with _database_lock(db.parent, exclusive=True):
+        _clean_staged_files(db)
+        result = IngestResult()
+        # Validate the full input set first without holding years of snapshots in memory.
+        runs = [
+            run for run in _snapshot_runs(folder, result)
+            if _validated_batch(folder, run, result) is not None
+        ]
+        if result.skipped and (not allow_skipped or not runs):
+            raise RebuildBlocked(result)
+        if not runs:
+            raise PriceDBError("找不到可入庫的批次，重建未發布。")
+
         fd, name = tempfile.mkstemp(dir=db.parent, prefix=f".{db.name}.", suffix=".tmp")
         os.close(fd)
         staged = Path(name)
         try:
             with closing(_connect(staged)) as conn:
                 _check_schema(conn, initialize=True)
-                result = _ingest_directory(conn, folder)
-            if result.skipped or result.refused or not result.ingested:
-                details = result.skipped + result.refused or ["找不到可入庫的批次。"]
-                raise PriceDBError("重建失敗，保留原有資料庫。\n" + "\n".join(details))
-            if db.exists() and db.stat().st_size:
-                with closing(_connect(db, read_only=True)) as conn:
-                    _check_schema(conn)
-                if any(db.with_name(db.name + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
-                    raise PriceDBError("重建失敗，目標資料庫仍有 SQLite 日誌。")
-            os.replace(staged, db)
+                for run in runs:
+                    batch = _validated_batch(folder, run, result)
+                    if batch is None:
+                        # A pair changed after validation. Retry from a stable source set.
+                        raise RebuildBlocked(result)
+                    _commit_batch(conn, run, batch, result)
+            missing = sorted(_existing_runs(db, result) - {run.run_id for run in runs})
+            if missing:
+                details = f"原資料庫有 {len(missing)} 批不在本次快照：{'、'.join(missing[:_SAMPLE_LIMIT])}"
+                if not force:
+                    result.refused.append(f"{details}。若確定移除，請加上 --force。")
+                    raise RebuildBlocked(result)
+                result.warnings.append(f"{details}，已依 --force 同意移除。")
+            _publish_rebuild(staged, db)
             return result
         finally:
             staged.unlink(missing_ok=True)
@@ -575,18 +804,28 @@ class PriceDB:
     """Read-only queries for the site generator. Use as a context manager."""
 
     def __init__(self, db_path: str | Path = DEFAULT_DB) -> None:
-        self._conn = _connect(Path(db_path), read_only=True)
-        try:
-            _check_schema(self._conn)
-        except BaseException:
-            self._conn.close()
-            raise
+        db = Path(db_path)
+        with ExitStack() as resources:
+            resources.enter_context(_database_lock(db.parent))
+            self._conn = resources.enter_context(closing(_connect(db, mode="ro")))
+            try:
+                _check_schema(self._conn)
+            except sqlite3.OperationalError as exc:
+                if getattr(exc, "sqlite_errorcode", 0) in (
+                    sqlite3.SQLITE_READONLY_ROLLBACK, sqlite3.SQLITE_READONLY_RECOVERY,
+                ):
+                    raise PriceDBError("價格資料庫的 SQLite 日誌需要復原，請先執行 db-ingest。") from exc
+                raise
+            self._resources = resources.pop_all()
 
     def __enter__(self) -> PriceDB:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        self._conn.close()
+        self.close()
+
+    def close(self) -> None:
+        self._resources.close()
 
     def all_products(self) -> list[dict[str, Any]]:
         """Include unlisted products and date each extreme at its first observation."""
@@ -607,7 +846,7 @@ class PriceDB:
         Endpoints are inclusive Taipei dates of actual observations. For a chart,
         when intervals overlap on a date, use the last interval covering that
         date, including a NULL state. An interval does not prove a sighting on
-        every intervening date.
+        every intervening date. A reappearance always begins a new interval.
         """
         histories = {}
         with self._conn:
@@ -643,9 +882,11 @@ class PriceDB:
             type_filter = "AND e.type = ?"
             params += (event_type,)
         sql = f"""
-            SELECT e.code, p.name, e.type, r.run_id, r.crawl_date, e.old_value, e.new_value
+            SELECT e.code, p.name, e.type, r.run_id, r.crawl_date, e.old_value, e.new_value,
+                   last.run_id AS last_seen_run, last.crawl_date AS last_seen_date
             FROM runs r JOIN events e ON e.run_no = r.run_no
             JOIN products p ON p.code = e.code
+            LEFT JOIN runs last ON last.run_no = e.last_seen_run
             WHERE r.crawl_date BETWEEN ? AND ? {type_filter}
             ORDER BY r.run_no DESC, e.code, e.type
         """
@@ -665,7 +906,7 @@ class PriceDB:
         return [_as_public_row(row) for row in self._conn.execute(sql)]
 
     def promotions_ending(self, reference_date: date, days: int) -> list[dict[str, Any]]:
-        """Return listed products with current promotions ending in 0..N days."""
+        """Return started promotions on listed products ending in 0..N days."""
         if days < 0:
             raise ValueError("days 不可小於 0")
         end = reference_date + timedelta(days=days)
@@ -673,7 +914,9 @@ class PriceDB:
             SELECT {_LATEST_COLUMNS}
             {_LATEST_FROM}
             WHERE p.listed = 1 AND price.promo_end_date BETWEEN ? AND ?
+                  AND (price.promo_start_date IS NULL OR price.promo_start_date <= ?)
             ORDER BY price.promo_end_date, p.code
         """
-        params = (reference_date.isoformat(), end.isoformat())
+        start = reference_date.isoformat()
+        params = (start, end.isoformat(), start)
         return [_as_public_row(row) for row in self._conn.execute(sql, params)]
