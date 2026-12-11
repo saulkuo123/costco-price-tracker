@@ -3,11 +3,19 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
+import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
 from .backfill import backfill_from_raw, backfill_missing_dates
+from .catalog import (
+    DEFAULT_MAX_REQUESTS,
+    MIN_DELAY_SECONDS,
+    CatalogCrawler,
+    format_zh_summary,
+)
 from .category_config import CrawlTarget, load_targets, write_example_config
 from .config import NotificationSettings, load_env
 from .crawler import CostcoCrawler
@@ -51,6 +59,26 @@ def build_parser() -> argparse.ArgumentParser:
     crawl_config.add_argument("--sort", choices=SORT_CHOICES)
     crawl_config.add_argument("--tag", action="append")
     crawl_config.add_argument("--save-raw-dir")
+
+    crawl_all = sub.add_parser(
+        "crawl-all",
+        help="Crawl full Costco Taiwan catalog into a compressed JSONL snapshot",
+    )
+    crawl_all.add_argument("--out", default="data/snapshots", help="Output directory for snapshots")
+    crawl_all.add_argument(
+        "--delay",
+        type=float,
+        default=MIN_DELAY_SECONDS,
+        help="Minimum seconds between request starts (must be >= 1.5)",
+    )
+    crawl_all.add_argument(
+        "--max-requests",
+        type=int,
+        default=DEFAULT_MAX_REQUESTS,
+        help="Hard cap on total HTTP requests including retries",
+    )
+    crawl_all.add_argument("--max-pages", type=int, help="Optional maximum number of pages to fetch")
+    crawl_all.add_argument("--sort", default="relevance", choices=SORT_CHOICES)
 
     discover = sub.add_parser("discover", help="Discover Costco Taiwan category codes")
     discover.add_argument("--limit", type=int, default=80)
@@ -262,9 +290,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.command == "crawl-all":
+        exit_code = _cmd_crawl_all(parser, args)
+        if exit_code != 0:
+            sys.exit(exit_code)
+        return
+
     load_env(args.env)
 
     crawler = CostcoCrawler()
@@ -353,6 +387,30 @@ def main() -> None:
             _cmd_schedule(service, store, parser, args)
     finally:
         store.close()
+
+
+def _cmd_crawl_all(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    crawler: CatalogCrawler | None = None,
+) -> int:
+    if not math.isfinite(args.delay) or args.delay < MIN_DELAY_SECONDS:
+        parser.error(f"--delay must be at least {MIN_DELAY_SECONDS} seconds (got {args.delay})")
+    if args.max_requests < 1:
+        parser.error(f"--max-requests must be a positive integer (got {args.max_requests})")
+    if args.max_pages is not None and args.max_pages < 1:
+        parser.error(f"--max-pages must be a positive integer (got {args.max_pages})")
+
+    active_crawler = crawler or CatalogCrawler()
+    result = active_crawler.crawl(
+        out_dir=args.out,
+        delay_seconds=args.delay,
+        max_requests=args.max_requests,
+        max_pages=args.max_pages,
+        sort=args.sort,
+    )
+    print(format_zh_summary(result))
+    return 0 if result.complete else 2
 
 
 def _cmd_crawl(service: TrackerService, args: argparse.Namespace) -> None:

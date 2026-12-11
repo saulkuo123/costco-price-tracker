@@ -17,6 +17,7 @@ venv/
 
 # Local runtime artifacts
 data/*.db
+data/snapshots/
 raw/
 reports/
 exports/
