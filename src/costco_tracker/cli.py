@@ -4,11 +4,13 @@ import argparse
 import hashlib
 import json
 import math
+import sqlite3
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
+from . import pricedb
 from .backfill import backfill_from_raw, backfill_missing_dates
 from .catalog import (
     DEFAULT_MAX_REQUESTS,
@@ -39,7 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="costco-tracker",
         description="Costco Taiwan tracker (crawl/export/alerts/analytics/dashboard)",
     )
-    parser.add_argument("--db", default="data/costco.db", help="SQLite database path")
+    parser.add_argument("--db", help="SQLite database path")
     parser.add_argument("--env", default=".env", help="Environment file for notification settings")
 
     sub = parser.add_subparsers(dest="command", required=True)
@@ -79,6 +81,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     crawl_all.add_argument("--max-pages", type=int, help="Optional maximum number of pages to fetch")
     crawl_all.add_argument("--sort", default="relevance", choices=SORT_CHOICES)
+
+    db_ingest = sub.add_parser("db-ingest", help="匯入目錄中的新快照")
+    db_rebuild = sub.add_parser("db-rebuild", help="從快照重建價格資料庫")
+    db_events = sub.add_parser("db-events", help="列出價格與庫存等事件")
+    for command in (db_ingest, db_rebuild, db_events):
+        command.add_argument("--db", dest="price_db", help="價格資料庫路徑（預設 data/prices.db）")
+    for command in (db_ingest, db_rebuild):
+        command.add_argument("--snapshots", default=pricedb.DEFAULT_SNAPSHOTS, help="快照目錄")
+    db_events.add_argument("--days", type=int, default=7, help="查詢天數（含基準日）")
+    db_events.add_argument("--type", choices=pricedb.EVENT_TYPES, help="事件類型")
+    db_events.add_argument("--date", type=date.fromisoformat, help="基準日 YYYY-MM-DD（預設台北今天）")
 
     discover = sub.add_parser("discover", help="Discover Costco Taiwan category codes")
     discover.add_argument("--limit", type=int, default=80)
@@ -298,6 +311,14 @@ def main(argv: list[str] | None = None) -> None:
         if exit_code != 0:
             sys.exit(exit_code)
         return
+    if args.command in {"db-ingest", "db-rebuild", "db-events"}:
+        exit_code = _cmd_price_db(parser, args)
+        if exit_code != 0:
+            sys.exit(exit_code)
+        return
+
+    if args.db is None:
+        args.db = "data/costco.db"
 
     load_env(args.env)
 
@@ -411,6 +432,53 @@ def _cmd_crawl_all(
     )
     print(format_zh_summary(result))
     return 0 if result.complete else 3
+
+
+_PRICE_EVENT_LABELS = {
+    "price_drop": "降價",
+    "price_rise": "漲價",
+    "out_of_stock": "缺貨",
+    "restocked": "補貨",
+    "new_arrival": "新上架",
+    "disappeared": "下架",
+    "reappeared": "重新上架",
+}
+
+
+def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    db_path = args.price_db or args.db or pricedb.DEFAULT_DB
+    try:
+        if args.command == "db-events":
+            if args.days < 1:
+                parser.error("--days 必須大於 0")
+            reference = args.date or datetime.now(pricedb.TAIPEI).date()
+            with pricedb.PriceDB(db_path) as db:
+                events = db.recent_events(reference, args.days, args.type)
+            print(f"截至 {reference} 共 {len(events)} 筆事件")
+            for event in events:
+                label = _PRICE_EVENT_LABELS[event["type"]]
+                values = ""
+                if event["old_value"] is not None:
+                    values = f"（{event['old_value']} → {event['new_value']}）"
+                name = event["name"] or ""
+                print(f"{event['crawl_date']} {label} {event['code']} {name}{values}".rstrip())
+            return 0
+
+        if args.command == "db-rebuild":
+            result = pricedb.rebuild_database(args.snapshots, db_path)
+            print(f"重建完成，匯入 {result.ingested} 批。")
+        else:
+            result = pricedb.ingest_directory(args.snapshots, db_path)
+            for message in (*result.skipped, *result.refused):
+                print(message, file=sys.stderr)
+            print(
+                f"匯入 {result.ingested} 批，已入庫 {result.unchanged} 批，"
+                f"略過 {len(result.skipped)} 批，拒絕 {len(result.refused)} 批。"
+            )
+        return int(bool(result.refused))
+    except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
+        print(f"價格資料庫處理失敗：{exc}", file=sys.stderr)
+        return 1
 
 
 def _cmd_crawl(service: TrackerService, args: argparse.Namespace) -> None:
