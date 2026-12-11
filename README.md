@@ -1,173 +1,75 @@
-# Costco Taiwan Price Tracker
+# 好市多買物筆記
 
-![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
-![Focus](https://img.shields.io/badge/Market-Taiwan%20Costco-0E7A49)
-![Tests](https://img.shields.io/badge/Tests-32%20passed-2E7D32)
-![Forecast](https://img.shields.io/badge/Backtest%20MAPE-1.89%25-1565C0)
+[繁體中文說明](README_CHINESE.md)
 
-A portfolio-ready Costco Taiwan crawler and analytics system for **public product pages only**.
+This project provides a daily workflow to crawl Costco Taiwan’s full public online catalog, record price and stock history in SQLite, and generate a Traditional Chinese static site. Use the site to find recent price drops, record lows, promotions ending soon, and stock changes. Search for a product to see its price and stock history, or compare the price histories of up to four products.
 
-This project collects product snapshots into SQLite, compares daily price changes, and delivers insights through CSV/JSON exports, dashboards, reports, and notifications.
+## Install
 
-- Chinese manual: [README_CHINESE.md](README_CHINESE.md)
-- Original worklog-style README (preserved): [docs/README_WORKLOG_ZH.md](docs/README_WORKLOG_ZH.md)
-- API to JSON guide (Chinese): [docs/COSTCO_API_TO_JSON_GUIDE_ZH.md](docs/COSTCO_API_TO_JSON_GUIDE_ZH.md)
-- Crawler bug notes (Chinese): [docs/CRAWLER_BUG_NOTES_ZH.md](docs/CRAWLER_BUG_NOTES_ZH.md)
+With Python 3.11+ and uv installed, run this from the repository root.
 
-## Why this project
+```sh
+uv sync
+```
 
-- Focuses on Taiwan Costco catalog and category ecosystem.
-- Implements full data loop: `crawl -> store -> compare -> alert -> dashboard`.
-- Adds practical operations features for real usage: cooldown dedupe, schema drift guard, and backfill.
-- Includes test coverage and model backtesting for credibility in resumes/interviews.
+## Run the daily update
 
-## Visual demo
+```sh
+uv run costco-tracker crawl-all --out data/snapshots &&
+uv run costco-tracker db-ingest --snapshots data/snapshots --db data/prices.db &&
+uv run costco-tracker build-site --db data/prices.db --out site/
+```
 
-### Dashboard V2 preview
+`crawl-all` uses Costco Taiwan’s public catalog API and sends crawl requests only to `costco.com.tw`. It waits at least 1.5 seconds between request starts. The default cap is 150 HTTP requests per run, including retries. Use `--max-requests` to set the cap.
 
-![Dashboard V2 Preview](docs/images/dashboard_v2_preview.svg)
+### Review an ingest before publishing
 
-### Data pipeline overview
-
-![Pipeline Overview](docs/images/pipeline_overview.svg)
-
-### Verification snapshot
-
-![Verification Snapshot](docs/images/results_snapshot.svg)
-
-## Feature map
-
-| Category | Capabilities |
+| `db-ingest` exit code | Meaning |
 | --- | --- |
-| Crawling | API-first Costco TW crawl, HTML fallback, category discovery, raw payload archive |
-| Storage | Product dimension, price history, stock status/events, alert dispatch log |
-| Analytics | Historical low, unit price, promo window, forecast/backtest, seasonality, keyword performance |
-| Reliability | Schema drift guard, backfill missing days, alert cooldown/deduplication |
-| Delivery | CSV/JSON export, markdown reports, dashboard/dashboard-v2, Discord/Telegram/Email notifications |
+| `0` | Ingest completed with no skipped or refused batches and no pending absence review. |
+| `1` | A database, filesystem, or data processing error occurred. |
+| `2` | At least one batch was skipped or refused, or the command arguments were invalid. |
+| `3` | Ingest recorded the available data, and a mass absence or smaller catalog baseline still requires confirmation. |
 
-## Quick start
+If a catalog shrinkage is genuine, confirm the batch after review. Replace `RUN_ID` with the batch ID from the ingest message.
 
-```bash
-cd /Users/guoyaoshuo/Desktop/codex/costco-price-tracker
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-cp .env.example .env
+```sh
+uv run costco-tracker db-ingest --snapshots data/snapshots --db data/prices.db --accept-mass-absence RUN_ID
 ```
 
-## Usage cookbook
+### Rebuild the database or inspect events
 
-### 1) Crawl target categories (food + electronics)
-
-```bash
-costco-tracker --db data/costco.db crawl-config \
-  --config config/targets.food-electronics.json \
-  --max-pages 1 \
-  --save-raw-dir raw
+```sh
+uv run costco-tracker db-rebuild --snapshots data/snapshots --db data/prices.db
+uv run costco-tracker db-events --db data/prices.db --days 7
+uv run costco-tracker db-events --db data/prices.db --days 7 --type restocked
 ```
 
-### 2) Export latest data
+If the approvals file is missing records that are still stored in the existing database, rebuild and restore them with this command.
 
-```bash
-costco-tracker --db data/costco.db export \
-  --csv exports/latest_prices.csv \
-  --order-by price --desc
-
-costco-tracker --db data/costco.db export-json \
-  --json exports/latest_prices.json \
-  --order-by fetched_at --desc
+```sh
+uv run costco-tracker db-rebuild --snapshots data/snapshots --db data/prices.db --restore-approvals-from-db
 ```
 
-### 3) Daily compare + notification
+### Preview the site
 
-```bash
-costco-tracker --db data/costco.db compare \
-  --notify \
-  --min-drop-pct 5 \
-  --min-drop-amount 30 \
-  --report-json reports/daily.json \
-  --report-md reports/daily.md
+`build-site` writes HTML, CSS, JavaScript, and JSON to `site/`. Pages load product images from Costco by default. Pass `--images none` to omit them. Serve the files over HTTP so search and charts can load their JSON, then open `http://127.0.0.1:8000/`.
+
+```sh
+uv run python -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
 
-### 4) High-value analytics commands
+## Data files
 
-```bash
-costco-tracker --db data/costco.db historical-low --segment food --only-new
-costco-tracker --db data/costco.db unit-price --segment food --limit 50
-costco-tracker --db data/costco.db promo-window --days 14 --limit 100
-costco-tracker --db data/costco.db price-forecast --days-ahead 7 --lookback-days 45
-costco-tracker --db data/costco.db forecast-backtest --days-ahead 1 --lookback-days 120
-```
+| Path | Contents |
+| --- | --- |
+| `data/snapshots/<RUN_ID>.jsonl.gz` | Compressed product records from a crawl. |
+| `data/snapshots/<RUN_ID>.run.json` | Crawl metadata, including whether the run completed. |
+| `data/snapshots/mass-absence-approvals.jsonl` | Reviewed absence and baseline decisions, replayed during rebuilds. |
+| `data/prices.db` | SQLite database containing imported price and stock history and events. |
 
-### 5) Dashboard generation
+## Limitations
 
-```bash
-costco-tracker --db data/costco.db dashboard --output dashboard/index.html
-costco-tracker --db data/costco.db dashboard-v2 --output dashboard/index_v2.html
-```
+The public online catalog provides no in-store prices. About 2,500 products, including some tyres and warehouse-only items, have no published price and appear as **價格未公開**.
 
-### 6) Run every day at 08:00 (Taipei)
-
-```bash
-costco-tracker --db data/costco.db schedule \
-  --config config/targets.food-electronics.json \
-  --time 08:00 \
-  --save-raw-dir raw \
-  --report-dir reports \
-  --min-drop-pct 5 \
-  --min-drop-amount 30
-```
-
-## Verification results (local)
-
-Commands executed with Python 3.12:
-
-```bash
-python3.12 -m pytest -q
-# 32 passed
-
-python3.12 -m costco_tracker.cli --db data/verify_10features.db forecast-backtest \
-  --days-ahead 1 --lookback-days 120 --min-train-points 3
-# backtest: mape=1.89%, pass_lt15=True
-```
-
-## Safety and compliance notes
-
-- Crawls **public product pages only**.
-- URL host allowlist is enforced for Costco domains.
-- Dashboard output escapes untrusted text and validates links.
-- Schema drift detection and large-file safeguards are included.
-
-## Troubleshooting
-
-### `dataclass() got an unexpected keyword argument 'slots'`
-
-You are likely running Python 3.9/3.10. This project requires Python 3.11+.
-
-```bash
-python3 --version
-# if lower than 3.11, switch interpreter
-```
-
-On macOS, one working path in this workspace is:
-
-```bash
-/Library/Frameworks/Python.framework/Versions/3.12/bin/python3
-```
-
-## Project structure
-
-```text
-src/costco_tracker/      # crawler, storage, cli, service, notifier, scheduler
-config/                  # target presets and schema baseline
-tests/                   # pytest test suite
-docs/                    # guides, bug notes, retrospective, worklog copy
-dashboard/               # generated HTML dashboards
-data/                    # local SQLite databases
-raw/                     # raw API payload archives
-reports/                 # generated report files
-```
-
-## Resume-friendly summary
-
-Built a production-style Taiwan Costco price tracking platform with API crawling, change detection, analytical modules, scheduler-based automation, and reporting/dashboard delivery, plus reliability controls (schema drift guard, backfill, cooldown dedupe) and quantitative forecast backtesting.
+The previous tracker is archived in [legacy/](legacy/README.md).
