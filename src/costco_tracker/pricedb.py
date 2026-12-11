@@ -27,6 +27,8 @@ SCHEMA_VERSION = 2
 APPLICATION_ID = 0x43505450  # CPTP
 _SIDECARS = ("-journal", "-wal", "-shm")
 _SAMPLE_LIMIT = 5
+_LOCK_TIMEOUT_SECONDS = 60.0
+_LOCK_POLL_SECONDS = 0.05
 EVENT_TYPES = (
     "price_drop", "price_rise", "out_of_stock", "restocked",
     "new_arrival", "disappeared", "reappeared",
@@ -126,7 +128,7 @@ CREATE TABLE events (
     PRIMARY KEY (run_no, code, type)
 ) WITHOUT ROWID;
 CREATE INDEX runs_by_date ON runs (crawl_date, run_no);
-CREATE INDEX absence_baselines ON runs (run_no) WHERE absence_usable = 1;
+CREATE INDEX absence_baselines ON runs (run_no) WHERE complete = 1 AND unique_products >= total_results;
 CREATE INDEX events_by_type ON events (type, run_no);
 CREATE INDEX observed_prices ON price_history (code, price, from_run) WHERE price IS NOT NULL;
 CREATE INDEX promotions_by_end ON price_history (promo_end_date) WHERE promo_end_date IS NOT NULL;
@@ -171,6 +173,7 @@ class IngestResult:
     warnings: list[str] = field(default_factory=list)
     invalid_products: int = 0
     invalid_fields: int = 0
+    deferred_absence: int = 0
 
 
 class RebuildBlocked(PriceDBError):
@@ -451,6 +454,8 @@ def _record_product(
 
 
 def _record_absences(conn: sqlite3.Connection, run_no: int, crawl_date: str) -> None:
+    # A missing date is evidence, including on days with an unusually large
+    # gap. Only a qualifying run on a distinct date can turn it into an event.
     conn.execute(
         """INSERT INTO events (run_no, code, type, last_seen_run)
            SELECT ?, code, 'disappeared', last_seen_run FROM products
@@ -479,18 +484,15 @@ def _run_status(conn: sqlite3.Connection, run: _Run) -> str:
 
 _ABSENCE_REASONS = {
     "incomplete_crawl": "抓取批次不完整",
-    "invalid_fields": "有商品欄位格式不符",
     "below_total_results": "商品數低於回報總數，或回報未提供總數",
-    "below_previous_size": "商品數低於前一有效批次的 97%",
+    "below_previous_size": "商品數低於前一完整批次商品數的 97%",
     "too_many_missing": "新缺席商品超過先前在架商品的 2%",
 }
 
 
 def _absence_reason(
-    run: _Run, batch: _Batch, previous: int | None, listed: int, newly_missing: int,
+    run: _Run, previous: int | None, listed: int, newly_missing: int,
 ) -> str | None:
-    if batch.invalid_fields:
-        return "invalid_fields"
     if not run.complete:
         return "incomplete_crawl"
     if run.total_results is None or run.unique_products < run.total_results:
@@ -507,7 +509,8 @@ def _ingest_run(conn: sqlite3.Connection, run: _Run, batch: _Batch) -> str | Non
         conn.execute("BEGIN IMMEDIATE")
         had_complete_run = conn.execute("SELECT 1 FROM runs WHERE complete = 1 LIMIT 1").fetchone()
         previous = conn.execute(
-            "SELECT unique_products FROM runs WHERE absence_usable = 1 ORDER BY run_no DESC LIMIT 1"
+            """SELECT unique_products FROM runs WHERE complete = 1 AND unique_products >= total_results
+               ORDER BY run_no DESC LIMIT 1"""
         ).fetchone()
         previous_count = previous["unique_products"] if previous is not None else None
         # Use the existing catalog as the denominator so a wave of new listings
@@ -522,6 +525,7 @@ def _ingest_run(conn: sqlite3.Connection, run: _Run, batch: _Batch) -> str | Non
              run.complete, run.total_results, run.unique_products, run.stop_reason,
              batch.invalid_products, batch.invalid_fields),
         ).lastrowid
+        # Records with repaired fields still confirm that their codes were seen.
         for record in batch.records:
             _record_product(conn, run_no, record, had_complete_run is not None)
         newly_missing = conn.execute(
@@ -529,20 +533,23 @@ def _ingest_run(conn: sqlite3.Connection, run: _Run, batch: _Batch) -> str | Non
                WHERE listed = 1 AND last_seen_run < ? AND missing_since_date IS NULL""",
             (run_no,),
         ).fetchone()[0]
-        reason = _absence_reason(run, batch, previous_count, listed, newly_missing)
+        reason = _absence_reason(run, previous_count, listed, newly_missing)
         conn.execute(
             """UPDATE runs SET absence_usable = ?, absence_reason = ?,
                    previous_absence_unique_products = ?, listed_products = ?, newly_missing_products = ?
                WHERE run_no = ?""",
             (reason is None, reason, previous_count, listed, newly_missing, run_no),
         )
-        if reason is None:
+        if reason is None or reason == "too_many_missing":
             _record_absences(conn, run_no, run.crawl_date)
-    if reason is not None and (run.complete or batch.invalid_fields):
+    if reason is not None and run.complete:
+        action = "延後新缺席判定，仍確認跨日缺席" if reason == "too_many_missing" else "延後缺席判定"
+        reported = run.total_results if run.total_results is not None else "未知"
+        baseline = previous_count if previous_count is not None else "無"
         return (
-            f"{run.run_id} 不計入缺席判定：{_ABSENCE_REASONS[reason]}"
-            f"（商品 {run.unique_products}／回報 {run.total_results}，"
-            f"前一有效批次 {previous_count}，新缺席 {newly_missing}／先前在架 {listed}）"
+            f"{run.run_id} {action}：{_ABSENCE_REASONS[reason]}"
+            f"（商品 {run.unique_products}／回報 {reported}，"
+            f"前一符合總數條件的完整批次 {baseline}，新缺席 {newly_missing}／先前在架 {listed}）"
         )
     return None
 
@@ -553,6 +560,7 @@ def _commit_batch(conn: sqlite3.Connection, run: _Run, batch: _Batch, result: In
     result.invalid_products += batch.invalid_products
     result.invalid_fields += batch.invalid_fields
     if warning is not None:
+        result.deferred_absence += 1
         result.warnings.append(warning)
     if batch.invalid_fields:
         result.warnings.append(
@@ -589,12 +597,24 @@ def _ingest_directory(conn: sqlite3.Connection, folder: Path) -> IngestResult:
 @contextmanager
 def _database_lock(directory: Path, *, exclusive: bool = False) -> Iterator[None]:
     # Lock the directory so replacing the database does not replace the lock.
-    # Read connections share the lock and cannot see a partially moved journal.
-    from fcntl import LOCK_EX, LOCK_SH, flock
+    from fcntl import LOCK_EX, LOCK_NB, LOCK_SH, flock
 
     fd = os.open(directory, os.O_RDONLY)
     try:
-        flock(fd, LOCK_EX if exclusive else LOCK_SH)
+        mode = LOCK_EX if exclusive else LOCK_SH
+        deadline = time.monotonic() + _LOCK_TIMEOUT_SECONDS
+        while True:
+            try:
+                flock(fd, mode | LOCK_NB)
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise PriceDBError(
+                        f"等待價格資料庫鎖逾時（{_LOCK_TIMEOUT_SECONDS:g} 秒，{directory}）。"
+                    ) from None
+                time.sleep(min(_LOCK_POLL_SECONDS, remaining))
+            else:
+                break
         yield
     finally:
         os.close(fd)
@@ -627,23 +647,22 @@ def ingest_directory(
             return _ingest_directory(conn, folder)
 
 
-def _read_existing_runs(db: Path) -> set[str]:
-    with closing(_connect(db, mode="rw")) as conn:
-        app_id = conn.execute("PRAGMA application_id").fetchone()[0]
-        if app_id == APPLICATION_ID:
-            columns = conn.execute("PRAGMA table_info(runs)")
-            if any(column["name"] == "run_id" for column in columns):
-                return {row["run_id"] for row in conn.execute("SELECT run_id FROM runs")}
-            return set()
-        if (
-            app_id == 0 and conn.execute("PRAGMA user_version").fetchone()[0] == 0
-            and not conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
-        ):
-            return set()
+def _read_existing_runs(conn: sqlite3.Connection) -> set[str]:
+    app_id = conn.execute("PRAGMA application_id").fetchone()[0]
+    if app_id == APPLICATION_ID:
+        columns = conn.execute("PRAGMA table_info(runs)")
+        if any(column["name"] == "run_id" for column in columns):
+            return {row["run_id"] for row in conn.execute("SELECT run_id FROM runs")}
+        return set()
+    if (
+        app_id == 0 and conn.execute("PRAGMA user_version").fetchone()[0] == 0
+        and not conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
+    ):
+        return set()
     raise PriceDBError("無法使用此價格資料庫：目標是其他有效的 SQLite 資料庫。")
 
 
-def _existing_runs(db: Path, result: IngestResult) -> set[str]:
+def _existing_runs(db: Path, result: IngestResult, *, force: bool) -> set[str]:
     try:
         with db.open("rb") as source:
             header = source.read(100)
@@ -660,7 +679,8 @@ def _existing_runs(db: Path, result: IngestResult) -> set[str]:
         if ours:
             # Opening read-write lets SQLite recover a hot journal before we
             # inspect the committed run IDs or move leftover sidecars.
-            return _read_existing_runs(db)
+            with closing(_connect(db, mode="rw")) as conn:
+                return _read_existing_runs(conn)
         # Probe an unrecognized SQLite file on a copy. Opening the target in
         # write mode could otherwise recover a foreign database's hot journal.
         with tempfile.TemporaryDirectory(prefix="pricedb-probe-") as scratch:
@@ -670,14 +690,18 @@ def _existing_runs(db: Path, result: IngestResult) -> set[str]:
                 original = _sidecar(db, suffix)
                 if original.exists():
                     shutil.copyfile(original, _sidecar(probe, suffix))
-            return _read_existing_runs(probe)
+            with closing(_connect(probe, mode="rw")) as conn:
+                if conn.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok":
+                    return _read_existing_runs(conn)
     except sqlite3.DatabaseError as exc:
         if (getattr(exc, "sqlite_errorcode", 0) & 0xFF) not in (
             sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
         ):
             raise
-        result.warnings.append("原資料庫毀損，無法核對原有批次。")
-        return set()
+    if not ours and not force:
+        raise PriceDBError("目標 SQLite 資料庫毀損，且無本專案識別碼。若確定取代，請加上 --force。")
+    result.warnings.append("原資料庫毀損，無法核對原有批次。")
+    return set()
 
 
 def _publish_rebuild(staged: Path, db: Path) -> None:
@@ -734,7 +758,7 @@ def rebuild_database(
                         # A pair changed after validation. Retry from a stable source set.
                         raise RebuildBlocked(result)
                     _commit_batch(conn, run, batch, result)
-            missing = sorted(_existing_runs(db, result) - {run.run_id for run in runs})
+            missing = sorted(_existing_runs(db, result, force=force) - {run.run_id for run in runs})
             if missing:
                 details = f"原資料庫有 {len(missing)} 批不在本次快照：{'、'.join(missing[:_SAMPLE_LIMIT])}"
                 if not force:
@@ -806,16 +830,16 @@ class PriceDB:
     def __init__(self, db_path: str | Path = DEFAULT_DB) -> None:
         db = Path(db_path)
         with ExitStack() as resources:
-            resources.enter_context(_database_lock(db.parent))
-            self._conn = resources.enter_context(closing(_connect(db, mode="ro")))
-            try:
-                _check_schema(self._conn)
-            except sqlite3.OperationalError as exc:
-                if getattr(exc, "sqlite_errorcode", 0) in (
-                    sqlite3.SQLITE_READONLY_ROLLBACK, sqlite3.SQLITE_READONLY_RECOVERY,
-                ):
-                    raise PriceDBError("價格資料庫的 SQLite 日誌需要復原，請先執行 db-ingest。") from exc
-                raise
+            with _database_lock(db.parent):
+                self._conn = resources.enter_context(closing(_connect(db, mode="ro")))
+                try:
+                    _check_schema(self._conn)
+                except sqlite3.OperationalError as exc:
+                    if getattr(exc, "sqlite_errorcode", 0) in (
+                        sqlite3.SQLITE_READONLY_ROLLBACK, sqlite3.SQLITE_READONLY_RECOVERY,
+                    ):
+                        raise PriceDBError("價格資料庫的 SQLite 日誌需要復原，請先執行 db-ingest。") from exc
+                    raise
             self._resources = resources.pop_all()
 
     def __enter__(self) -> PriceDB:

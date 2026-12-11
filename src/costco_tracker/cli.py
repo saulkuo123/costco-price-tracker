@@ -90,7 +90,10 @@ def build_parser() -> argparse.ArgumentParser:
     for command in (db_ingest, db_rebuild):
         command.add_argument("--snapshots", default=pricedb.DEFAULT_SNAPSHOTS, help="快照目錄")
     db_rebuild.add_argument("--allow-skipped", action="store_true", help="略過無效的快照後仍發布")
-    db_rebuild.add_argument("--force", action="store_true", help="允許移除來源中缺少的已入庫批次")
+    db_rebuild.add_argument(
+        "--force", action="store_true",
+        help="允許移除來源缺少的已入庫批次，或取代無本專案識別碼的毀損 SQLite",
+    )
     db_events.add_argument("--days", type=int, default=7, help="查詢天數（含基準日）")
     db_events.add_argument("--type", choices=pricedb.EVENT_TYPES, help="事件類型")
     db_events.add_argument("--date", type=date.fromisoformat, help="基準日 YYYY-MM-DD（預設台北今天）")
@@ -447,15 +450,20 @@ _PRICE_EVENT_LABELS = {
 }
 
 
-def _print_price_ingest_result(prefix: str, result: pricedb.IngestResult) -> int:
+def _print_price_ingest_result(
+    prefix: str, result: pricedb.IngestResult, *, fail_on_deferred: bool = False,
+) -> int:
     for message in (*result.skipped, *result.refused, *result.warnings):
         print(message, file=sys.stderr)
     print(
         f"{prefix}已入庫 {result.unchanged} 批，略過 {len(result.skipped)} 批，"
-        f"拒絕 {len(result.refused)} 批，{result.invalid_products} 件商品、"
+        f"拒絕 {len(result.refused)} 批，缺席延後 {result.deferred_absence} 批，"
+        f"{result.invalid_products} 件商品、"
         f"{result.invalid_fields} 個欄位改存 NULL。"
     )
-    return 2 if result.skipped or result.refused else 0
+    if result.skipped or result.refused:
+        return 2
+    return 3 if fail_on_deferred and result.deferred_absence else 0
 
 
 def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -483,7 +491,9 @@ def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             )
             return _print_price_ingest_result(f"重建完成，匯入 {result.ingested} 批。", result)
         result = pricedb.ingest_directory(args.snapshots, db_path)
-        return _print_price_ingest_result(f"匯入 {result.ingested} 批，", result)
+        return _print_price_ingest_result(
+            f"匯入 {result.ingested} 批，", result, fail_on_deferred=True,
+        )
     except pricedb.RebuildBlocked as exc:
         return _print_price_ingest_result("重建未發布。", exc.result)
     except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
