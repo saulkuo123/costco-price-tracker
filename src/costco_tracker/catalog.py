@@ -709,14 +709,15 @@ class CatalogCrawler:
                     page_error: str | None = None
                     abort_reason: str | None = None
                     is_short_page = False
-                    last_short_payload: dict[str, Any] | None = None
+                    short_fallback_failed = False
+                    best_short_payload: dict[str, Any] | None = None
                     last_attempt_was_short = False
 
                     for attempt in range(MAX_ATTEMPTS):
                         if request_count >= req_cap:
                             abort_reason = "max_requests_reached"
-                            if last_attempt_was_short and last_short_payload is not None:
-                                payload = last_short_payload
+                            if last_attempt_was_short and best_short_payload is not None:
+                                payload = best_short_payload
                                 is_short_page = True
                                 page_error = None
                             elif page_error:
@@ -863,12 +864,30 @@ class CatalogCrawler:
                             page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
                             break
 
+                        expected_total_pages = (new_total_results + per_page - 1) // per_page
+                        if new_total_pages != expected_total_pages:
+                            err = (
+                                f"invalid pagination (totalPages={new_total_pages} does not match "
+                                f"expected {expected_total_pages} for totalResults={new_total_results}, "
+                                f"page_size={per_page})"
+                            )
+                            if attempt + 1 < MAX_ATTEMPTS:
+                                page_error = err
+                                schedule_backoff(attempt)
+                                continue
+                            page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
+                            break
+
                         raw_products = parsed_json["products"]
-                        if not raw_products:
-                            if current_page >= new_total_pages:
-                                payload = parsed_json
-                                page_error = None
-                                break
+                        required_products = max(
+                            0, min(per_page, new_total_results - current_page * per_page)
+                        )
+                        if required_products == 0 and not raw_products:
+                            payload = parsed_json
+                            page_error = None
+                            break
+
+                        if required_products > 0 and not raw_products:
                             err = "empty products list"
                             if attempt + 1 < MAX_ATTEMPTS:
                                 page_error = err
@@ -877,14 +896,19 @@ class CatalogCrawler:
                             page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
                             break
 
-                        if current_page < new_total_pages - 1 and len(raw_products) < per_page:
-                            last_short_payload = parsed_json
+                        if len(raw_products) < required_products:
+                            if best_short_payload is None or len(raw_products) >= len(
+                                best_short_payload["products"]
+                            ):
+                                best_short_payload = parsed_json
                             last_attempt_was_short = True
                             if attempt + 1 < MAX_ATTEMPTS:
-                                page_error = f"short page ({len(raw_products)}/{per_page} products)"
+                                page_error = (
+                                    f"short page ({len(raw_products)}/{required_products} products)"
+                                )
                                 schedule_backoff(attempt)
                                 continue
-                            payload = parsed_json
+                            payload = best_short_payload
                             is_short_page = True
                             page_error = None
                             break
@@ -892,6 +916,11 @@ class CatalogCrawler:
                         payload = parsed_json
                         page_error = None
                         break
+
+                    if payload is None and best_short_payload is not None:
+                        payload = best_short_payload
+                        is_short_page = True
+                        short_fallback_failed = True
 
                     if payload is not None:
                         pagination = payload["pagination"]
@@ -923,7 +952,10 @@ class CatalogCrawler:
                                 {"page": current_page, "product_count": len(raw_products)}
                             )
 
-                        if not raw_products and current_page >= new_total_pages:
+                        required_products = max(
+                            0, min(per_page, new_total_results - current_page * per_page)
+                        )
+                        if required_products == 0 and not raw_products:
                             consecutive_failures = 0
                             pages_fetched += 1
                             if abort_reason is not None:
@@ -978,22 +1010,32 @@ class CatalogCrawler:
                             unique_products += 1
                             page_new += 1
 
-                        if page_new > 0:
-                            consecutive_failures = 0
-                            pages_fetched += 1
-                            if abort_reason is not None:
-                                stop_reason = abort_reason
-                                break
-                            current_page += 1
-                            continue
+                        if not short_fallback_failed:
+                            if page_new > 0:
+                                pages_fetched += 1
+                                if is_short_page:
+                                    consecutive_failures += 1
+                                    if abort_reason is not None:
+                                        stop_reason = abort_reason
+                                        break
+                                    if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                                        stop_reason = "consecutive_failures"
+                                        break
+                                else:
+                                    consecutive_failures = 0
+                                    if abort_reason is not None:
+                                        stop_reason = abort_reason
+                                        break
+                                current_page += 1
+                                continue
 
-                        if not raw_products:
-                            page_error = "empty products list"
-                        else:
-                            page_error = (
-                                f"no new valid products "
-                                f"(duplicates={page_dups}, skipped={page_skipped})"
-                            )
+                            if not raw_products:
+                                page_error = "empty products list"
+                            else:
+                                page_error = (
+                                    f"no new valid products "
+                                    f"(duplicates={page_dups}, skipped={page_skipped})"
+                                )
 
                     pages_failed.append(
                         {"page": current_page, "error": page_error or "unknown error"}
