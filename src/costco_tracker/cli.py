@@ -92,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     db_ingest.add_argument("--accept-mass-absence", metavar="RUN_ID", help="確認指定批次的大量下架或較小缺席基準")
     db_rebuild.add_argument("--allow-skipped", action="store_true", help="略過無效的快照後仍發布")
     db_rebuild.add_argument(
+        "--restore-approvals-from-db", action="store_true", help="從原資料庫還原缺少的下架核准紀錄",
+    )
+    db_rebuild.add_argument(
         "--force", action="store_true",
         help="允許移除來源缺少的已入庫批次，或取代無本專案識別碼的毀損 SQLite",
     )
@@ -460,12 +463,19 @@ def _print_price_ingest_result(
     if result.accepted_absence is not None:
         accepted = f"已確認 {result.accepted_absence} 件商品下架（批次 {result.accepted_run_id}）。"
     if result.accepted_baseline is not None:
+        if result.accepted_date is not None:
+            accepted = f"將發布 {result.accepted_absence} 件商品下架，事件日期為 {result.accepted_date}。"
         accepted = f"已採用 {result.accepted_baseline} 為新的缺席基準。{accepted}"
+    restored = ""
+    if result.restored_approvals:
+        restored = f"已從資料庫還原 {result.restored_approvals} 筆核准紀錄。"
+        if result.restored_approval_times:
+            restored += f"其中 {result.restored_approval_times} 筆未儲存原核准時間，使用還原時間（UTC）。"
     print(
         f"{prefix}已入庫 {result.unchanged} 批，略過 {len(result.skipped)} 批，"
         f"拒絕 {len(result.refused)} 批，缺席延後 {result.deferred_absence} 批，"
         f"{result.invalid_products} 件商品、"
-        f"{result.invalid_fields} 個欄位改存 NULL。{accepted}"
+        f"{result.invalid_fields} 個欄位改存 NULL。{accepted}{restored}"
     )
     if result.skipped or result.refused:
         return 2
@@ -494,6 +504,7 @@ def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         if args.command == "db-rebuild":
             result = pricedb.rebuild_database(
                 args.snapshots, db_path, allow_skipped=args.allow_skipped, force=args.force,
+                restore_approvals_from_db=args.restore_approvals_from_db,
             )
             return _print_price_ingest_result(f"重建完成，匯入 {result.ingested} 批。", result)
         result = pricedb.ingest_directory(
