@@ -89,7 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--db", dest="price_db", help="價格資料庫路徑（預設 data/prices.db）")
     for command in (db_ingest, db_rebuild):
         command.add_argument("--snapshots", default=pricedb.DEFAULT_SNAPSHOTS, help="快照目錄")
-    db_ingest.add_argument("--accept-mass-absence", metavar="RUN_ID", help="確認指定批次的大量下架")
+    db_ingest.add_argument("--accept-mass-absence", metavar="RUN_ID", help="確認指定批次的大量下架或較小缺席基準")
     db_rebuild.add_argument("--allow-skipped", action="store_true", help="略過無效的快照後仍發布")
     db_rebuild.add_argument(
         "--force", action="store_true",
@@ -456,7 +456,11 @@ def _print_price_ingest_result(
 ) -> int:
     for message in (*result.skipped, *result.refused, *result.warnings, *result.absence_warnings.values()):
         print(message, file=sys.stderr)
-    accepted = f"已確認 {result.accepted_absence} 件商品下架。" if result.accepted_absence is not None else ""
+    accepted = ""
+    if result.accepted_absence is not None:
+        accepted = f"已確認 {result.accepted_absence} 件商品下架（批次 {result.accepted_run_id}）。"
+    if result.accepted_baseline is not None:
+        accepted = f"已採用 {result.accepted_baseline} 為新的缺席基準。{accepted}"
     print(
         f"{prefix}已入庫 {result.unchanged} 批，略過 {len(result.skipped)} 批，"
         f"拒絕 {len(result.refused)} 批，缺席延後 {result.deferred_absence} 批，"
@@ -499,7 +503,8 @@ def _cmd_price_db(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             f"匯入 {result.ingested} 批，", result, fail_on_deferred=True,
         )
     except pricedb.RebuildBlocked as exc:
-        return _print_price_ingest_result("重建未發布。", exc.result)
+        prefix = "重建未發布。" if args.command == "db-rebuild" else "匯入未完成。"
+        return _print_price_ingest_result(prefix, exc.result)
     except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
         print(f"價格資料庫處理失敗：{exc}", file=sys.stderr)
         return 1
