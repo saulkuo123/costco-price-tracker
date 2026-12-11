@@ -623,11 +623,27 @@ class SQLiteStore:
             )
         return result
 
-    def get_stock_events(self, days: int = 7, event_type: str | None = None, limit: int = 200) -> list[dict]:
-        since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    def get_stock_events(
+        self,
+        days: int = 7,
+        event_type: str | None = None,
+        limit: int = 200,
+        *,
+        run_date: date | None = None,
+        now: datetime | None = None,
+    ) -> list[dict]:
         cur = self.conn.cursor()
-        params: list = [since]
-        where = "WHERE e.crawled_at >= ?"
+        params: list = []
+        if run_date is not None:
+            day_start = run_date.isoformat()
+            next_day = (run_date + timedelta(days=1)).isoformat()
+            where = "WHERE e.crawled_at >= ? AND e.crawled_at < ?"
+            params.extend([day_start, next_day])
+        else:
+            reference_now = now if now is not None else datetime.now()
+            since = (reference_now - timedelta(days=days)).isoformat(timespec="seconds")
+            where = "WHERE e.crawled_at >= ?"
+            params.append(since)
         if event_type:
             where += " AND e.event_type = ?"
             params.append(event_type)

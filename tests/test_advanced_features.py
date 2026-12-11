@@ -24,7 +24,7 @@ def test_stock_events_and_subscription_flow(tmp_path) -> None:
 
         # mark out-of-stock by finalizing with empty seen set
         store.finalize_stock_for_category("咖啡", set(), datetime(2026, 3, 20, 8, 0, 0))
-        events = store.get_stock_events(days=30)
+        events = store.get_stock_events(days=30, now=datetime(2026, 3, 21, 8, 0, 0))
         assert any(event["event_type"] == "out_of_stock" for event in events)
 
         store.add_keyword_subscription("coffee", min_drop_pct=5)

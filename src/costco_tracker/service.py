@@ -193,12 +193,10 @@ class TrackerService:
             min_drop_pct=min_drop_pct,
             min_drop_amount=min_drop_amount,
         )
-        lookback = 2 if run_date else 1
-        stock_events = self.store.get_stock_events(days=lookback, limit=200)
-        if run_date:
-            run_day = run_date.isoformat()
-            stock_events = [row for row in stock_events if str(row.get("crawled_at", "")).startswith(run_day)]
-        stock_events = stock_events[:50]
+        if run_date is not None:
+            stock_events = self.store.get_stock_events(run_date=run_date, limit=50)
+        else:
+            stock_events = self.store.get_stock_events(days=1, limit=50)
         keyword_alerts = self.store.match_keyword_alerts(changes, new_products, limit=100)
         return {
             "run_date": (run_date or date.today()).isoformat(),
