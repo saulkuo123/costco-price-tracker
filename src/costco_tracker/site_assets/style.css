@@ -202,3 +202,26 @@ body.a {
   .a .a-product-bottom { grid-template-columns: minmax(0, 1fr); }
   .a .chart-data th:first-child { white-space: normal; }
 }
+
+/* Keep the headline and price as the focal point when the photo is unavailable. */
+.a .lead-story:has(.photo.missing) > a {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  padding: 28px 32px;
+}
+.a .lead-story:has(.photo.missing) .lead-image { display: none; }
+.a .lead-story:has(.photo.missing) .lead-copy { padding: 0; }
+.a .a-grid .photo.missing { aspect-ratio: auto; min-height: 40px; }
+.a .a-grid .photo.missing .image-fallback { display: flex; gap: 4px; }
+.a .a-grid .photo.missing .image-fallback svg { width: 16px; height: 16px; }
+.a .shelf-search {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 14px;
+  text-underline-offset: 3px;
+}
+@media (max-width: 700px) {
+  .a .lead-story:has(.photo.missing) > a { padding: 16px; }
+}

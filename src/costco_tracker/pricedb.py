@@ -907,21 +907,14 @@ class PriceDB:
                     cursors[i] += 1
                 state = history[cursors[i]]
                 point.update((key, state[key]) for key in fields)
+                if table == "price_history":
+                    point["price_repeated"] = state["from_run"] < run
             if point["hide_price"]:
                 for key in ("price", "base_price", "price_per_unit"):
                     point[key] = None
             daily.append(point)
             previous_run = run
         return daily, delisted
-
-    def site_promotion_periods(self, code: str, last_run: int) -> list[tuple[str, str]]:
-        """Return recorded promotion intervals through the selected run."""
-        return [tuple(row) for row in self._conn.execute(
-            """SELECT DISTINCT promo_start, promo_end FROM price_history
-               WHERE code = ? AND from_run <= ? AND promo_start IS NOT NULL AND promo_end IS NOT NULL
-               ORDER BY promo_start, promo_end""",
-            (code, last_run),
-        )]
 
     def product_history(self, code: str) -> dict[str, list[dict[str, Any]]]:
         """Return price, stock and rating intervals in observation order.
@@ -976,24 +969,32 @@ class PriceDB:
         return [dict(row) for row in self._conn.execute(sql, params)]
 
     def current_all_time_lows(self, reference_date: date | None = None) -> list[dict[str, Any]]:
-        """Return listed products strictly below any different observed price."""
+        """Return listed lows, or candidates with their prior minimum for a site date.
+
+        The dated query excludes the current interval from the prior minimum.
+        The site's confirmed timeline can distinguish a first price in that
+        interval from a repeat observation of the same price.
+        """
         if reference_date is not None:
             sql = """
-                WITH cutoff AS (SELECT MAX(run_no) AS run_no FROM runs WHERE crawl_date <= ?)
-                SELECT p.code, current.price FROM products p CROSS JOIN cutoff
-                JOIN price_history current ON current.code = p.code
-                  AND current.from_run = (SELECT MAX(from_run) FROM price_history
-                                          WHERE code = p.code AND from_run <= cutoff.run_no)
-                WHERE COALESCE(current.hide_price, 0) = 0
-                  AND COALESCE((SELECT type FROM events
-                    WHERE code = p.code AND type IN ('disappeared', 'reappeared') AND run_no <= cutoff.run_no
-                    ORDER BY run_no DESC LIMIT 1), '') <> 'disappeared'
-                  AND current.price < (
-                    SELECT MIN(prior.price) FROM price_history prior
-                    WHERE prior.code = p.code AND prior.price <> current.price
-                      AND COALESCE(prior.hide_price, 0) = 0 AND prior.from_run <= cutoff.run_no
-                  )
-                ORDER BY p.code
+                WITH cutoff AS (SELECT MAX(run_no) AS run_no FROM runs WHERE crawl_date <= ?),
+                candidates AS (
+                    SELECT p.code, current.price,
+                           (SELECT MIN(prior.price) FROM price_history prior
+                            WHERE prior.code = p.code AND prior.from_run < current.from_run
+                              AND COALESCE(prior.hide_price, 0) = 0) AS prior_low
+                    FROM products p CROSS JOIN cutoff
+                    JOIN price_history current ON current.code = p.code
+                      AND current.from_run = (SELECT MAX(from_run) FROM price_history
+                                              WHERE code = p.code AND from_run <= cutoff.run_no)
+                    WHERE current.price IS NOT NULL AND COALESCE(current.hide_price, 0) = 0
+                      AND COALESCE((SELECT type FROM events
+                        WHERE code = p.code AND type IN ('disappeared', 'reappeared') AND run_no <= cutoff.run_no
+                        ORDER BY run_no DESC LIMIT 1), '') <> 'disappeared'
+                )
+                SELECT code, price, prior_low FROM candidates
+                WHERE prior_low IS NULL OR price <= prior_low
+                ORDER BY code
             """
             return [dict(row) for row in self._conn.execute(sql, (reference_date.isoformat(),))]
         sql = f"""

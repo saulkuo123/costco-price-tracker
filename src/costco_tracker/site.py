@@ -3,27 +3,35 @@
 from __future__ import annotations
 
 import ctypes
+import errno
+import fcntl
 import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
+import time as clock
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from html import escape
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
-from .pricedb import TAIPEI, PriceDB
+from .pricedb import DEFAULT_SNAPSHOTS, TAIPEI, PriceDB
 
 ASSETS = Path(__file__).with_name("site_assets")
 SITE_NAME = "好市多買物筆記"
 _CODE = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]{0,63}", re.ASCII)
 _COSTCO = "www.costco.com.tw"
+_SITE_MARKER = ".costco-site"
+_SHELF_MAX = 60
+_RECENT_DAYS = 7
+_STAGING_MAX_AGE = 3600
 _NAME_UNIT = re.compile(r"(?:[Xx×] )?\d+(?:[.,]\d+)?(?:公克|公斤|公升|毫升|公分|英吋|吋|件|個|瓶|包|入|顆|片|抽|粒|組|歲)")
 _FALLBACK = '''<div class="image-fallback" role="img" aria-label="暫無商品照片">
   <svg viewBox="0 0 32 32" width="26" height="26" fill="none" aria-hidden="true">
@@ -50,7 +58,8 @@ class SiteProduct:
     delta: float | None = None
     saving: float | None = None
     end: str | None = None
-    historic_low: bool = False
+    low_status: str | None = None
+    out_since: str | None = None
 
     def __post_init__(self) -> None:
         self.current = self.history[-1] if self.history else {}
@@ -80,7 +89,7 @@ def _costco_url(url: str | None) -> str | None:
             parsed.scheme == "https" and parsed.hostname == _COSTCO
             and parsed.port in {None, 443} and parsed.username is None and parsed.password is None
         ):
-            return url
+            return urlunsplit(("https", _COSTCO, parsed.path, parsed.query, parsed.fragment))
     except ValueError:
         return None
     return None
@@ -218,9 +227,12 @@ def _shelf(
         return '<ul class="item-list">' + "".join(_card(product, key, comparison) for product in products) + "</ul>"
 
     shown = items(entries[:limit]) if entries else f'<p class="shelf-empty">{empty}</p>'
-    more = entries[limit:]
+    more = entries[limit:_SHELF_MAX]
     if more:
-        shown += f'<details class="more"><summary>展開其餘 {len(more):,} 項</summary>{items(more)}</details>'
+        hidden_count = len(entries) - _SHELF_MAX
+        tail = f'<a class="shelf-search" href="#search">搜尋其餘 {hidden_count:,} 項</a>' if hidden_count > 0 else ""
+        summary = f"展開 {len(more):,} 項" if tail else f"展開其餘 {len(more):,} 項"
+        shown += f'<details class="more"><summary>{summary}</summary>{items(more)}{tail}</details>'
     subtitle = f"<p>{note}</p>" if note else ""
     return f'<section class="shelf {layout}" id="{key}"><div class="shelf-heading"><h2>{heading}</h2>{subtitle}</div>{shown}</section>'
 
@@ -243,7 +255,7 @@ def _home(
         hero = drops[0]
         lead = f'''<article class="lead-story"><a href="p/{quote(hero.code, safe='')}.html">
           <div class="lead-image">{_photo(hero)}</div>
-          <div class="lead-copy"><p class="lead-label">今日降價</p><h2>{_name(hero.name)}</h2>
+          <div class="lead-copy"><p class="lead-label">今日降最多</p><h2>{_name(hero.name)}</h2>
             <div class="lead-figures"><strong>{_money(hero.price)}</strong>
               <span class="delta">{comparison}降 {_money(-hero.delta)}</span></div>
             <span class="lead-link">看價格紀錄</span>
@@ -259,15 +271,15 @@ def _home(
     if previous:
         note = f'和 {previous.replace("-", "/")} 的線上價格相比' if comparison == "較前日" else comparison
     end_day = date.fromordinal(min(date.max.toordinal(), reference.toordinal() + 3)).isoformat()
-    ending_note = f"{_short(end_day)} 前截止的優惠"
+    ending_note = f"3 天內截止（至 {_short(end_day)}）"
     shelves = (
         ("drops", "今日降價", drops[1:], "其餘商品沒有降價紀錄" if drops else "今日沒有降價紀錄", 3, "", note),
         ("ending", "即將到期", sections["ending"], "未查到三天內到期的優惠", 3, "", ending_note),
         ("deals", "正在特價", sections["deals"], "未查到正在特價的商品", 4, "a-grid", "依折扣幅度排列"),
         ("new_arrivals", "新上架", sections["new_arrivals"], "今日未查到新上架商品", 2, "", ""),
         ("restocked", "到貨了", sections["restocked"], "今日未查到補貨商品", 2, "", ""),
-        ("out_of_stock", "目前缺貨", sections["out_of_stock"], "未查到缺貨商品", 2, "", ""),
-        ("delisted", "下架", sections["delisted"], "未查到下架商品", 2, "", ""),
+        ("out_of_stock", "最近缺貨", sections["out_of_stock"], "近 7 天無新增缺貨商品", 2, "", "近 7 天"),
+        ("delisted", "下架", sections["delisted"], "近 7 天無下架紀錄", 2, "", "近 7 天"),
     )
     rendered = [
         _shelf(key, heading, entries, empty, comparison, limit=limit, layout=layout, note=note)
@@ -305,8 +317,10 @@ def _verdict(product: SiteProduct, comparison: str) -> tuple[str, str]:
         return "線上缺貨", "可以等補貨再看價格。"
     if product.price is None:
         return "先查看商品頁", "目前沒有可用的線上售價。"
-    if product.historic_low:
-        return "歷史新低", "這是目前紀錄中最低的線上售價。"
+    if product.low_status == "new":
+        return "歷史新低", "這次的線上售價低於先前所有價格紀錄。"
+    if product.low_status == "tie":
+        return "追平紀錄最低價", "這次的線上售價和過去最低的紀錄相同。"
     deadline = f"活動到 {_short(product.end)}。" if product.end else ""
     if product.delta is not None and product.delta < 0:
         headline = "比昨天便宜" if comparison == "較前日" else "比前次紀錄便宜"
@@ -432,9 +446,15 @@ def _site_products(
     run_dates: dict[int, str], full: list[int], mature: bool, rejected: list[str],
 ) -> Iterator[tuple[SiteProduct, set[str]]]:
     today = reference.isoformat()
-    same_day_events = db.recent_events(reference, 1)
-    arrivals = {event["code"] for event in same_day_events if event["type"] == "new_arrival"}
-    lows = {row["code"] for row in db.current_all_time_lows(reference)} if mature else set()
+    days = min(_RECENT_DAYS, reference.toordinal())
+    recent_start = (reference - timedelta(days=days - 1)).isoformat()
+    events = db.recent_events(reference, days)
+    arrivals = {event["code"] for event in events if event["type"] == "new_arrival" and event["crawl_date"] == today}
+    stock_events = {}
+    for event in events:
+        if event["type"] == "out_of_stock":
+            stock_events.setdefault(event["code"], event["crawl_date"])
+    lows = {row["code"]: row for row in db.current_all_time_lows(reference)} if mature else {}
     codes = set()
     for meta in db.all_products():
         code = meta["code"]
@@ -449,16 +469,21 @@ def _site_products(
             pickup_only=meta["warehouse_pickup_only"], history=daily, delisted=delisted,
         )
         flags = set()
-        if delisted:
+        if delisted and delisted >= recent_start:
             flags.add("delisted")
         if daily and not delisted:
             product.saving = _active_saving(product.current, today)
             product.end = product.current.get("promo_end_date") if product.saving else None
-            product.historic_low = code in lows
-            if product.stock == "outOfStock":
+            if product.stock == "outOfStock" and code in stock_events:
+                product.out_since = stock_events[code]
                 flags.add("out_of_stock")
-            if product.historic_low:
-                flags.add("lows")
+            low = lows.get(code)
+            if low is not None and low["price"] == product.price:
+                if product.current["price_repeated"] or low["prior_low"] == product.price:
+                    product.low_status = "tie"
+                elif low["prior_low"] is not None:
+                    product.low_status = "new"
+                    flags.add("lows")
             if code in arrivals and daily[-1]["date"] == today:
                 flags.add("new_arrivals")
             if len(daily) > 1 and daily[-1]["date"] == today and daily[-2]["date"] == previous:
@@ -472,30 +497,25 @@ def _site_products(
         yield product, flags
 
 
-def _chart_data(product: SiteProduct, periods: list[tuple[str, str]]) -> Row:
+def _chart_data(product: SiteProduct) -> Row:
     rows = [
         [point["date"], point["price"], point["base_price"], int(point["break_before"])]
         for point in product.history
     ]
-    clipped = []
-    if rows:
-        start = datetime.combine(date.fromisoformat(rows[0][0]), time.min, TAIPEI)
-        end = datetime.combine(date.fromisoformat(rows[-1][0]), time.max, TAIPEI)
-        numeric_periods = sorted(
-            (max(start, datetime.fromisoformat(before)), min(end, datetime.fromisoformat(after)))
-            for before, after in periods
-        )
-        for before, after in numeric_periods:
-            if before >= after:
-                continue
-            if clipped and before <= clipped[-1][1]:
-                clipped[-1] = clipped[-1][0], max(clipped[-1][1], after)
-            else:
-                clipped.append((before, after))
-    return {
-        "rows": rows,
-        "promos": [[int(before.timestamp() * 1000), int(after.timestamp() * 1000)] for before, after in clipped],
-    }
+    bands = []
+    for point in product.history:
+        day = point["date"]
+        start, end = point["promo_start_date"], point["promo_end_date"]
+        if not start or not end or _active_saving(point, day) is None:
+            continue
+        observed = datetime.combine(date.fromisoformat(day), time.min, TAIPEI)
+        start_ms = int(observed.timestamp() * 1000)
+        end_ms = int((observed + timedelta(days=1)).timestamp() * 1000) if observed.date() != date.max else start_ms + 86_400_000
+        if bands and start_ms == bands[-1][1]:
+            bands[-1][1] = end_ms
+        else:
+            bands.append([start_ms, end_ms])
+    return {"rows": rows, "promos": bands}
 
 
 def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> BuildResult:
@@ -517,7 +537,6 @@ def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> Bui
     sections = defaultdict(list)
     index = []
     skipped = []
-    last_run = next(reversed(run_dates), 0)
     for product, flags in _site_products(db, reference, previous, run_dates, full, mature, skipped):
         if images == "none":
             product.image = None
@@ -527,7 +546,7 @@ def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> Bui
             sections["deals"].append(product)
             if product.end and (date.fromisoformat(product.end) - reference).days <= 3:
                 sections["ending"].append(product)
-        chart = _chart_data(product, db.site_promotion_periods(product.code, last_run))
+        chart = _chart_data(product)
         _write_json(history_dir / f"{product.code}.json", chart)
         markup = _layout("product", product.name, _product(product, reference, previous, mature), data_date, images)
         (stage / "p" / f"{product.code}.html").write_text(markup, encoding="utf-8")
@@ -542,20 +561,92 @@ def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> Bui
     sections["drops"].sort(key=lambda product: (product.delta, product.code))
     sections["deals"].sort(key=lambda product: (-product.saving / product.current["base_price"], -product.saving, product.code))
     sections["ending"].sort(key=lambda product: (product.end, -product.saving, product.code))
+    sections["out_of_stock"].sort(key=lambda product: product.out_since, reverse=True)
     sections["delisted"].sort(key=lambda product: product.delisted, reverse=True)
     _write_json(stage / "data" / "products.json", index)
     home = _home(sections, reference, data_date, previous, mature)
     (stage / "index.html").write_text(_layout("home", "首頁", home, data_date, images), encoding="utf-8")
     (stage / "compare.html").write_text(_layout("compare", "比較價格", _compare(), data_date, images), encoding="utf-8")
+    (stage / _SITE_MARKER).write_text("costco-tracker static site\n", encoding="utf-8")
     return BuildResult(len(index), reference, tuple(skipped))
 
 
+def _is_marked_output(out: Path) -> bool:
+    """Validate the target and distinguish a marked site from an empty path."""
+    if out.is_symlink() or (out.exists() and not out.is_dir()):
+        raise ValueError("網站輸出路徑必須是一般目錄。")
+    try:
+        if stat.S_ISREG((out / _SITE_MARKER).lstat().st_mode):
+            return True
+    except FileNotFoundError:
+        pass
+    try:
+        if next(out.iterdir(), None) is not None:
+            raise ValueError(f"網站輸出目錄已有內容且沒有 {_SITE_MARKER} 標記，請指定空目錄。")
+    except FileNotFoundError:
+        pass
+    return False
+
+
+def _check_protected_output(out: Path, db: Path) -> None:
+    resolved = out.resolve()
+    roots = set()
+    for start in (Path.cwd(), ASSETS.resolve()):
+        root = next((parent for parent in (start, *start.parents) if (parent / ".git").exists()), None)
+        if root is not None:
+            roots.add(root)
+    db_dirs = {db.parent, db.resolve().parent}
+    targets = [
+        (Path.home(), "使用者家目錄"),
+        *((directory, "價格資料庫目錄") for directory in sorted(db_dirs)),
+        *((directory / Path(DEFAULT_SNAPSHOTS).name, "快照目錄") for directory in sorted(db_dirs)),
+        (Path.cwd() / DEFAULT_SNAPSHOTS, "快照目錄"),
+        (ASSETS.resolve(), "網站原始檔目錄"),
+        *((root / DEFAULT_SNAPSHOTS, "快照目錄") for root in sorted(roots)),
+        *((root, "版本庫根目錄") for root in sorted(roots)),
+    ]
+    for target, label in targets:
+        if Path(os.path.abspath(target)).is_relative_to(out) or target.resolve().is_relative_to(resolved):
+            raise ValueError(f"網站輸出目錄不可等於或包含{label}。")
+
+
+def _prune_staging(parent: Path, prefix: str, db: Path) -> None:
+    cutoff = clock.time() - _STAGING_MAX_AGE
+    for path in parent.iterdir():
+        if not path.name.startswith(prefix) or path.name == prefix:
+            continue
+        try:
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_mtime >= cutoff:
+                continue
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError as exc:
+            if exc.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+                continue
+            raise
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            try:
+                _check_protected_output(path, db)
+            except ValueError:
+                continue
+            if os.path.samestat(os.fstat(fd), path.lstat()):
+                shutil.rmtree(path)
+        except FileNotFoundError:
+            continue
+        finally:
+            os.close(fd)
+
+
 def _publish(stage: Path, out: Path) -> None:
-    if not out.exists() and not out.is_symlink():
+    if not _is_marked_output(out):
+        # Plain rename can replace an empty directory but cannot overwrite
+        # contents added since validation.
         stage.rename(out)
         return
-    if out.is_symlink() or not out.is_dir():
-        raise ValueError("網站輸出路徑必須是一般目錄。")
 
     # POSIX rename cannot replace a nonempty directory. Exchange the two
     # directory entries in one filesystem operation while readers use out.
@@ -576,19 +667,25 @@ def build_site(
 ) -> BuildResult:
     if images not in {"remote", "none"}:
         raise ValueError("圖片模式須為 remote 或 none。")
-    out = Path(out_path).absolute()
-    resolved = out.resolve()
-    if Path(db_path).resolve().is_relative_to(resolved) or ASSETS.resolve().is_relative_to(resolved):
-        raise ValueError("網站目錄不可包含資料庫或網站原始檔。")
-    if out.is_symlink() or (out.exists() and not out.is_dir()):
-        raise ValueError("網站輸出路徑必須是一般目錄。")
+    out = Path(os.path.abspath(out_path))
+    db_path = Path(os.path.abspath(db_path))
+    _check_protected_output(out, db_path)
+    _is_marked_output(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".{out.name}.build-", dir=out.parent, ignore_cleanup_errors=True) as scratch:
+    prefix = f".{out.name}.build-"
+    _prune_staging(out.parent, prefix, db_path)
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=out.parent, ignore_cleanup_errors=True) as scratch:
         # Keep the replacement inside its staging container so a successful
         # exchange leaves the old site in a directory we already own.
         stage = Path(scratch) / "site"
         stage.mkdir()
-        with PriceDB(db_path) as db:
-            result = _build(db, stage, reference, images)
-        _publish(stage, out)
+        fd = os.open(scratch, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            with PriceDB(db_path) as db:
+                result = _build(db, stage, reference, images)
+            _check_protected_output(out, db_path)
+            _publish(stage, out)
+        finally:
+            os.close(fd)
     return result

@@ -146,6 +146,9 @@ window.PriceChart = (() => {
     figure.append(legend, plot, controls, readout, announcement, table(title, dates, series, compare));
 
     const ticks = ticksFor(prices);
+    const lastDays = compare ? [] : series.map((item) => dates.findLast((date) => valid(item.values.get(date)?.price)));
+    const sameLastPrice = lastDays[0] !== undefined && lastDays[0] === lastDays[1] &&
+      series[0].values.get(lastDays[0]).price === series[1].values.get(lastDays[1]).price;
     let dateIndex = dates.length - 1;
     let scale;
     let guide;
@@ -198,7 +201,7 @@ window.PriceChart = (() => {
       if (!width) return;
       const height = width < 480 ? 208 : 260;
       const left = ticks.at(-1) >= 10000 ? 60 : 48;
-      const right = width - (compare ? 24 : 82);
+      const right = width - (compare ? 24 : sameLastPrice ? 132 : 100);
       const top = 12;
       const bottom = height - 12;
       const start = millis(dates[0]);
@@ -251,8 +254,10 @@ window.PriceChart = (() => {
         if (last) labels.push({ ...last, label: compare ? item.key : item.name + ' ' + (last.price >= 1e7 ? last.price.toExponential(0) : number.format(last.price)) });
       }
 
-      if (!compare && labels.length === 2 && labels[0].x === labels[1].x && labels[0].y === labels[1].y) {
-        labels[0].label = labels[0].label.replace('原價', '同為');
+      if (sameLastPrice) {
+        labels[0].label = '售價＝原價 $' + (
+          labels[0].price >= 1e7 ? labels[0].price.toExponential(0) : number.format(labels[0].price)
+        );
         labels.pop();
       }
       labels.sort((a, b) => a.y - b.y);

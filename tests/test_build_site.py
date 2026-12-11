@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import time
 from datetime import date, datetime
 from pathlib import Path
 
+import pytest
 from bs4 import BeautifulSoup
 
 from costco_tracker import site
@@ -32,12 +36,13 @@ def test_home_sections_use_last_daily_prices_and_visible_discounts(tmp_path):
         product("drop", price=120),
         product("restock", stock_status="outOfStock"),
         product("missing"),
+        product("out"),
         product("ending", **promo),
         product("flat", discount_amount=300, **promo),
         product("hidden", hide_price=True, price=25, **promo),
     ]
     snapshot(folder, 1, *before, *background)
-    snapshot(folder, 2, *before[0:3], *before[4:], *background)
+    snapshot(folder, 2, *before[:3], *before[4:], *background)
     after = [
         product("lead", price=700, base_price=1000),
         product("drop", price=110),
@@ -61,9 +66,12 @@ def test_home_sections_use_last_daily_prices_and_visible_discounts(tmp_path):
     assert "$5" in home.select_one('#drops [href="p/drop.html"] .delta').text
     assert urls(home.select_one("#ending")) == ["p/ending.html"]
     assert urls(home.select_one("#deals")) == ["p/ending.html", "p/lead.html"]
-    assert "p/out.html" in urls(home.select_one("#new_arrivals"))
+    assert "p/null.html" in urls(home.select_one("#new_arrivals"))
     assert urls(home.select_one("#restocked")) == ["p/restock.html"]
     assert urls(home.select_one("#out_of_stock")) == ["p/out.html"]
+    assert home.select_one("#out_of_stock h2").text == "最近缺貨"
+    assert home.select_one(".lead-label").text == "今日降最多"
+    assert home.select_one("#ending .shelf-heading p").text == "3 天內截止（至 12/7）"
     assert urls(home.select_one("#delisted")) == ["p/missing.html"]
     assert home.select_one("footer time")["datetime"] == "2026-12-04"
 
@@ -121,15 +129,16 @@ def test_promo_clipping_in_taipei_and_compressed_gap(tmp_path):
     def ms(day, hour=0, minute=0):
         return int(datetime(2026, 12, day, hour, minute, tzinfo=TAIPEI).timestamp() * 1000)
 
-    assert chart["promos"] == [[ms(1), ms(1, 22, 30)], [ms(3, 12), ms(6) - 1]]
+    assert chart["promos"] == [[ms(1), ms(2)], [ms(5), ms(6)]]
     assert [r[0] for r in history(out, "b")["rows"]] == ["2026-12-01", "2026-12-03", "2026-12-05"]
 
 
 def test_provable_membership_and_thirty_complete_taipei_dates(tmp_path):
     folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
     for day in range(1, 32):
-        snapshot(folder, day, product("a", price=100 if day < 29 else 80), complete=day != 29)
-    snapshot(folder, 28, product("a", price=100), hour=18)
+        snapshot(folder, day, product("a", price=80 if day == 31 else 100),
+                 product("b", price=80 if day in {27, 31} else 100), complete=day != 29)
+    snapshot(folder, 28, product("a", price=100), product("b", price=100), hour=18)
     assert ingest_directory(folder, db).ingested == 32
 
     with PriceDB(db) as reader:
@@ -142,6 +151,7 @@ def test_provable_membership_and_thirty_complete_taipei_dates(tmp_path):
     site.build_site(db, out)
     assert urls(read_html(out / "index.html").select_one("#lows")) == ["p/a.html"]
     assert read_html(out / "p/a.html").select_one(".verdict h2").text == "歷史新低"
+    assert read_html(out / "p/b.html").select_one(".verdict h2").text == "追平紀錄最低價"
 
 
 def test_security_and_determinism_in_remote_and_no_images_modes(tmp_path, capsys):
@@ -175,7 +185,7 @@ def test_security_and_determinism_in_remote_and_no_images_modes(tmp_path, capsys
         bad = read_html(out / "p" / (code + ".html"))
         assert not bad.select_one("a.official-link, img")
     official = read_html(out / "p/link.html").select_one("a.official-link")
-    assert official["href"] == 'https://WWW.COSTCO.COM.TW:443/p?x="quoted"&a=1'
+    assert official["href"] == 'https://www.costco.com.tw/p?x="quoted"&a=1'
     assert set(official["rel"]) == {"noopener", "noreferrer"}
     data = (out / "data/products.json").read_text()
     assert "<" not in data and ">" not in data and "&" not in data and "\u2028" not in data and "\u2029" not in data
@@ -184,8 +194,10 @@ def test_security_and_determinism_in_remote_and_no_images_modes(tmp_path, capsys
 
     for file in (out / "index.html", out / "compare.html", out / "p/Valid-00.html"):
         policy = read_html(file).select_one('meta[http-equiv="Content-Security-Policy"]')["content"]
-        assert "script-src 'self'" in policy and "style-src 'self'" in policy
-        assert "img-src 'self' https://www.costco.com.tw" in policy
+        assert policy == (
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "img-src 'self' https://www.costco.com.tw; base-uri 'none'; object-src 'none'; form-action 'self'"
+        )
 
     def generated():
         return {file.relative_to(out): file.read_bytes() for file in out.rglob("*") if file.is_file()}
@@ -197,8 +209,12 @@ def test_security_and_determinism_in_remote_and_no_images_modes(tmp_path, capsys
     page = read_html(out / "p/Valid-00.html")
     assert not page.select_one("img")
     assert page.select_one(".image-fallback").text.strip() == "暫無照片"
-    policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')["content"]
-    assert "img-src 'self';" in policy and "https://www.costco.com.tw" not in policy
+    for file in (out / "index.html", out / "compare.html", out / "p/Valid-00.html"):
+        policy = read_html(file).select_one('meta[http-equiv="Content-Security-Policy"]')["content"]
+        assert policy == (
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "img-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'"
+        )
     assert all("image" not in row for row in json.loads((out / "data/products.json").read_text()))
 
 
@@ -221,3 +237,177 @@ def test_failed_build_leaves_previous_site_intact(tmp_path, monkeypatch, capsys)
 
     assert cli_status("build-site", "--db", str(db), "--out", str(out), "--date", "20261201") == 1
     assert cli_status("build-site", "--db", str(db), "--out", str(out), "--images", "bad") == 1
+
+
+def test_only_empty_or_marked_output_may_be_replaced(tmp_path, capsys):
+    folder, db = tmp_path / "input", tmp_path / "prices.db"
+    snapshot(folder, 1, product("sku"))
+    ingest_directory(folder, db)
+    out = tmp_path / "Documents"
+    important = out / "important" / "thesis.txt"
+    important.parent.mkdir(parents=True)
+    important.write_text("preserve this")
+    assert cli_status("build-site", "--db", str(db), "--out", str(out)) == 1
+    assert important.read_text() == "preserve this"
+    assert ".costco-site" in capsys.readouterr().err
+
+    output = tmp_path / "site"
+    output.mkdir()
+    site.build_site(db, output)
+    marker = output / ".costco-site"
+    assert marker.is_file() and not marker.is_symlink()
+    site.build_site(db, output, images="none")
+    assert marker.is_file()
+    marker.unlink()
+    marker.symlink_to(important)
+    assert cli_status("build-site", "--db", str(db), "--out", str(output)) == 1
+    assert important.read_text() == "preserve this"
+
+
+@pytest.mark.parametrize("protected, parent", [
+    ("snapshots", False), ("snapshots", True), ("database", False), ("database", True),
+    ("repository", False), ("repository", True), ("home", False), ("home", True),
+])
+def test_even_marked_outputs_must_not_contain_protected_directories(tmp_path, monkeypatch, protected, parent):
+    db = tmp_path / "readable" / "prices.db"
+    folder = tmp_path / "input"
+    snapshot(folder, 1, product("sku"))
+    ingest_directory(folder, db)
+    project = tmp_path / "project" / "repo"
+    project.mkdir(parents=True)
+    monkeypatch.chdir(project)
+    (project / ".git").write_text("gitdir: /unused\n")
+    home = tmp_path / "Users" / "buyer"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", lambda: home)
+    db_directory = tmp_path / "data-root" / "dbs"
+    db_directory.mkdir(parents=True)
+    alias = db_directory / "data.db"
+    alias.symlink_to(db)
+    destinations = {
+        "snapshots": project / "data" / "snapshots", "database": db_directory,
+        "repository": project, "home": home,
+    }
+    target = destinations[protected]
+    target.mkdir(parents=True, exist_ok=True)
+    out = target.parent if parent else target
+    (out / ".costco-site").write_text("")
+    sentinel = target / "preserve.txt"
+    sentinel.write_text("preserve this")
+    assert cli_status("build-site", "--db", str(alias), "--out", str(out)) == 1
+    assert sentinel.read_text() == "preserve this"
+
+
+def test_build_prunes_only_old_matching_staging_directories(tmp_path):
+    folder, db, out = tmp_path / "input", tmp_path / "prices.db", tmp_path / "site"
+    snapshot(folder, 1, product("sku"))
+    ingest_directory(folder, db)
+    older = time.time() - 3700
+    for name in [".site.build-old", ".site.build-live", ".site.build-", ".other.build-old"]:
+        stage = tmp_path / name
+        stage.mkdir()
+        (stage / "file").write_text("marker")
+        if name != ".site.build-live":
+            os.utime(stage, (older, older))
+    file = tmp_path / ".site.build-file"
+    file.write_text("preserve")
+    os.utime(file, (older, older))
+    link = tmp_path / ".site.build-link"
+    link.symlink_to(folder, target_is_directory=True)
+    os.utime(link, (older, older), follow_symlinks=False)
+
+    site.build_site(db, out)
+    assert not (tmp_path / ".site.build-old").exists()
+    for name in [".site.build-live", ".site.build-", ".other.build-old"]:
+        assert (tmp_path / name / "file").exists()
+    assert file.is_file() and link.is_symlink() and folder.is_dir()
+
+
+def test_promotion_bands_require_last_observed_visible_discount(tmp_path):
+    folder, db, out = tmp_path / "input", tmp_path / "prices.db", tmp_path / "site"
+    promo = {"promo_start": "2026-12-01T17:00:00+08:00", "promo_end": "2026-12-06T10:00:00+08:00"}
+    for day in [1, 2, 4, 5, 6]:
+        snapshot(folder, day, product("sku", price=50 if day != 4 else 100,
+                                       hide_price=day == 5, **promo))
+    snapshot(folder, 6, product("sku", price=100, **promo), hour=18)
+    ingest_directory(folder, db)
+    site.build_site(db, out)
+    ms = lambda day: int(datetime(2026, 12, day, tzinfo=TAIPEI).timestamp() * 1000)
+    assert history(out, "sku")["promos"] == [[ms(1), ms(3)]]
+
+
+def test_recent_stock_and_delisting_shelves_are_capped(tmp_path):
+    folder, db, out = tmp_path / "input", tmp_path / "prices.db", tmp_path / "site"
+    backgrounds = filler(110)
+    old_stock = product("old-stock")
+    ancient = product("old-delisted")
+    recent = product("recent-delisted")
+    recovered = product("recovered")
+    offers = [product(f"offer-{i:03}", price=80) for i in range(65)]
+    changed = [product(f"out-{i:03}") for i in range(62)]
+    stable = product("baseline", stock_status="outOfStock")
+    snapshot(folder, 1, old_stock, ancient, recent, recovered, stable, *changed, *offers, *backgrounds)
+    old_stock = product("old-stock", stock_status="outOfStock")
+    snapshot(folder, 2, old_stock, recent, recovered, stable, *changed, *offers, *backgrounds)
+    snapshot(folder, 3, old_stock, recent, recovered, stable, *changed, *offers, *backgrounds)
+    changed = [row | {"stock_status": "outOfStock"} for row in changed]
+    snapshot(folder, 4, old_stock, recent, recovered | {"stock_status": "outOfStock"}, stable,
+             *changed, *offers, *backgrounds)
+    snapshot(folder, 7, old_stock, recovered, stable, *changed, *offers, *backgrounds)
+    snapshot(folder, 10, old_stock, recovered, stable, *changed, *offers, *backgrounds)
+    ingest_directory(folder, db)
+    site.build_site(db, out)
+    home = read_html(out / "index.html")
+    recent_stock = home.select_one("#out_of_stock")
+    assert urls(recent_stock) == [f"p/out-{i:03}.html" for i in range(60)]
+    assert recent_stock.select_one("a[href='#search']").text == "搜尋其餘 2 項"
+    assert len(urls(home.select_one("#deals"))) == 60
+    assert home.select_one("#deals a[href='#search']").text == "搜尋其餘 5 項"
+    assert urls(home.select_one("#delisted")) == ["p/recent-delisted.html"]
+    assert read_html(out / "p/old-delisted.html").select_one(".verdict h2").text == "商品已下架"
+
+
+@pytest.mark.parametrize("url", [
+    r"https://evil.example\@www.costco.com.tw/", "https://u@www.costco.com.tw/",
+])
+def test_costco_urls_reject_backslashes_and_userinfo(url):
+    assert site._costco_url(url) is None
+
+
+def test_browser_assets_prohibit_html_insertion_and_word_equal_price_clearly():
+    unsafe_api = re.compile(r"\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b|\bdocument\s*\.\s*write(?:ln)?\b")
+    assets = list(site.ASSETS.glob("*.js"))
+    assert assets
+    for path in assets:
+        assert not unsafe_api.search(path.read_text()), path.name
+    assert "售價＝原價 $" in (site.ASSETS / "chart.js").read_text()
+
+
+def test_home_assets_have_compact_fallback_for_missing_lead_and_deal_images():
+    style = (site.ASSETS / "style.css").read_text()
+    assert ".lead-story:has(.photo.missing)" in style
+    assert re.search(r"\.a-grid\s+\.photo\.missing\s*\{[^}]*aspect-ratio:\s*auto", style)
+
+
+def test_cleanup_preserves_stale_directory_containing_input_database(tmp_path):
+    folder, stage = tmp_path / "input", tmp_path / ".site.build-old"
+    db, out = stage / "prices.db", tmp_path / "site"
+    snapshot(folder, 1, product("sku"))
+    ingest_directory(folder, db)
+    older = time.time() - 3700
+    os.utime(stage, (older, older))
+
+    site.build_site(db, out)
+
+    assert db.is_file()
+    assert (out / "p/sku.html").is_file()
+
+
+def test_database_adjacent_snapshot_directory_is_protected(tmp_path, capsys):
+    folder, db = tmp_path / "custom-data" / "snapshots", tmp_path / "custom-data" / "prices.db"
+    run_id = snapshot(folder, 1, product("sku"))
+    ingest_directory(folder, db)
+    (folder / ".costco-site").write_text("")
+    assert cli_status("build-site", "--db", str(db), "--out", str(folder)) == 1
+    assert "快照目錄" in capsys.readouterr().err
+    assert (folder / f"{run_id}.jsonl.gz").is_file()
