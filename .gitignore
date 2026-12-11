@@ -17,13 +17,17 @@ venv/
 
 # Local runtime artifacts
 data/*.db
+data/*.db-*
+data/.*.db.*.tmp*
 data/snapshots/
 raw/
 reports/
 exports/
 
-# Generated dashboards
+# Generated dashboards and static sites
 /dashboard/*.html
+/site/
+/site-shots/
 
 # IDE
 .vscode/
@@ -31,4 +35,3 @@ exports/
 
 # Packaging
 *.egg-info/
-site/
