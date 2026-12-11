@@ -5,12 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "costco-price-tracker"
 version = "0.1.0"
-description = "MVP Costco public product crawler with SQLite/CSV export, price diffing, and notifications."
+description = "Costco Taiwan catalog snapshots, price and stock history, and static site."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "requests>=2.32.0",
-  "beautifulsoup4>=4.12.0",
 ]
 
 [project.optional-dependencies]

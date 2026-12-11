@@ -20,9 +20,9 @@ data/*.db
 data/*.db-*
 data/.*.db.*.tmp*
 data/snapshots/
-raw/
-reports/
-exports/
+/raw/
+/reports/
+/exports/
 
 # Generated dashboards and static sites
 /dashboard/*.html

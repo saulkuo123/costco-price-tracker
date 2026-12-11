@@ -1,7 +1,7 @@
 from datetime import date, datetime
 
-from costco_tracker.models import ProductSnapshot
-from costco_tracker.storage import SQLiteStore
+from costco_tracker_legacy.models import ProductSnapshot
+from costco_tracker_legacy.storage import SQLiteStore
 
 
 def test_compare_yesterday_today_and_new_products(tmp_path) -> None:

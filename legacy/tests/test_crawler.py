@@ -1,11 +1,12 @@
 from datetime import datetime
 from pathlib import Path
 
-from costco_tracker.crawler import CostcoCrawler
+from costco_tracker_legacy.crawler import CostcoCrawler
 
 
 def test_parse_listing_from_sample_html() -> None:
-    html = Path("examples/sample_listing.html").read_text(encoding="utf-8")
+    sample = Path(__file__).resolve().parents[1] / "examples" / "sample_listing.html"
+    html = sample.read_text(encoding="utf-8")
     rows = CostcoCrawler.parse_listing(
         html=html,
         page_url="https://www.costco.com/snacks.html",

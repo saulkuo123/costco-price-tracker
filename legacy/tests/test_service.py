@@ -1,8 +1,8 @@
 from datetime import date, datetime
 
-from costco_tracker.models import ProductSnapshot
-from costco_tracker.service import TrackerService
-from costco_tracker.storage import SQLiteStore
+from costco_tracker_legacy.models import ProductSnapshot
+from costco_tracker_legacy.service import TrackerService
+from costco_tracker_legacy.storage import SQLiteStore
 
 
 def test_preview_alerts_filters_stock_events_by_run_date(tmp_path) -> None:

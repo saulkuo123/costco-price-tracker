@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from costco_tracker.crawler import CostcoCrawler
+from costco_tracker_legacy.crawler import CostcoCrawler
 
 
 def test_apply_sort_to_query() -> None:

@@ -19,11 +19,14 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from .crawler import USER_AGENT
-
 CATALOG_ENDPOINT = "https://www.costco.com.tw/rest/v2/taiwan/products/search"
 CATALOG_HOST = "www.costco.com.tw"
 CATALOG_BASE_URL = "https://www.costco.com.tw"
+USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 13_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/125.0.0.0 Safari/537.36"
+)
 TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 
 MIN_DELAY_SECONDS = 1.5

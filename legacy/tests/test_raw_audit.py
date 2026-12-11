@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from costco_tracker.raw_audit import audit_raw_payload_dir
+from costco_tracker_legacy.raw_audit import audit_raw_payload_dir
 
 
 def test_audit_raw_payload_dir(tmp_path: Path) -> None:

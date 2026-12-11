@@ -1,7 +1,7 @@
 from datetime import datetime
 
-from costco_tracker.models import ProductSnapshot
-from costco_tracker.storage import SQLiteStore
+from costco_tracker_legacy.models import ProductSnapshot
+from costco_tracker_legacy.storage import SQLiteStore
 
 
 def test_stock_events_and_subscription_flow(tmp_path) -> None:

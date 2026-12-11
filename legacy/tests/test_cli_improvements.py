@@ -1,9 +1,9 @@
 from argparse import Namespace
 from datetime import datetime
 
-from costco_tracker.cli import _cmd_latest, build_parser
-from costco_tracker.models import ProductSnapshot
-from costco_tracker.storage import SQLiteStore
+from costco_tracker_legacy.cli import _cmd_latest, build_parser
+from costco_tracker_legacy.models import ProductSnapshot
+from costco_tracker_legacy.storage import SQLiteStore
 
 
 def test_schedule_parser_supports_run_once() -> None:

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from costco_tracker.category_config import load_targets, write_example_config
+from costco_tracker_legacy.category_config import load_targets, write_example_config
 
 
 def test_load_targets_and_filter_enabled(tmp_path: Path) -> None:

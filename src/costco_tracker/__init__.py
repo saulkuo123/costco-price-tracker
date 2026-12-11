@@ -1,6 +1,1 @@
-"""Costco price tracker package."""
-
-from .models import ProductSnapshot
-
-__all__ = ["ProductSnapshot"]
-
+"""Costco Taiwan catalog, price history, and static site."""

@@ -1,6 +1,6 @@
 from datetime import date
 
-from costco_tracker.reporting import build_daily_report
+from costco_tracker_legacy.reporting import build_daily_report
 
 
 def test_build_daily_report_has_summary(tmp_path) -> None:
