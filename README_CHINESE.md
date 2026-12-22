@@ -56,7 +56,7 @@ uv run costco-tracker db-rebuild --snapshots data/snapshots --db data/prices.db 
 `build-site` 將 HTML、CSS、JavaScript 與 JSON 輸出到 `site/`。網站預設從好市多載入商品圖片，可加上 `--images none` 省略圖片。透過 HTTP 提供檔案，讓搜尋和圖表能讀取 JSON。執行後開啟 `http://127.0.0.1:8000/`。
 
 ```sh
-uv run python -m http.server 8000 --bind 127.0.0.1 --directory site
+uv run costco-tracker serve
 ```
 
 ## 資料檔案

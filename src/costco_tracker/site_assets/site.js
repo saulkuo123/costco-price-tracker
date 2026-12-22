@@ -26,7 +26,7 @@
   }
 
   async function json(path) {
-    const response = await fetch(root + path);
+    const response = await fetch(root + path, { cache: 'no-cache' });
     if (!response.ok) throw new Error('讀取網站資料失敗');
     return response.json();
   }
@@ -165,14 +165,14 @@
     return item;
   }
 
-  function pages(container, rows, makeRow) {
+  function pages(container, rows, makeRow, size = pageSize) {
     const list = el('ul', 'item-list');
     let shown = 0;
     const more = el('button', 'secondary page-more', '顯示更多商品');
     more.type = 'button';
     const append = (moveFocus = false) => {
       const first = list.children.length;
-      const next = rows.slice(shown, shown + pageSize);
+      const next = rows.slice(shown, shown + size);
       list.append(...next.map(makeRow));
       shown += next.length;
       more.hidden = shown >= rows.length;
@@ -246,6 +246,148 @@
     input.addEventListener('search', () => {
       if (!input.value) form.requestSubmit();
     });
+  }
+
+  const discountRate = (product) => Number.isFinite(product.base) && Number.isFinite(product.price) && product.base > product.price
+    ? (product.base - product.price) / product.base : 0;
+  const percentLabel = (rate) => rate < .005 ? '（不到 1%）' : '（' + Math.round(rate * 100) + '%）';
+
+  function browseCard(product) {
+    const item = el('li', 'item');
+    const link = productLink(product, 'item-link', '');
+    const copy = el('div', 'item-copy');
+    const name = el('span', 'item-name');
+    appendName(name, product.name);
+    const meta = el('div', 'item-meta');
+    const off = discountRate(product);
+    if (off) meta.append(el('span', 'delta', '省 ' + money(product.base - product.price) + percentLabel(off)));
+    if (product.end) {
+      const [month, day] = product.end.slice(5).split('-').map(Number);
+      meta.append(el('span', 'ends', month + '/' + day + ' 截止'));
+    }
+    if (product.status) meta.append(el('span', 'stock-text', product.status));
+    copy.append(name, meta);
+    const amount = el('div', 'item-amount');
+    amount.append(el('strong', Number.isFinite(product.price) ? 'item-price' : 'private-price', money(product.price)));
+    if (off) amount.append(el('span', 'was', '原價 ' + money(product.base)));
+    link.append(photo(product), copy, amount);
+    item.append(link);
+    return item;
+  }
+
+  async function browse() {
+    const nav = document.getElementById('browse-categories');
+    const title = document.getElementById('browse-title');
+    const subs = main.querySelector('.browse-subs');
+    const sale = main.querySelector('input[name="sale"]');
+    const stock = main.querySelector('input[name="stock"]');
+    const sort = main.querySelector('select[name="sort"]');
+    const count = main.querySelector('.browse-count');
+    const list = main.querySelector('.browse-list');
+    const state = {
+      cat: params.get('cat') || '', sub: params.get('sub') || '',
+      sale: params.get('sale') === '1', stock: params.get('stock') === '1', sort: params.get('sort') || 'discount',
+    };
+    if (![...sort.options].some((option) => option.value === state.sort)) state.sort = 'discount';
+    sale.checked = state.sale;
+    stock.checked = state.stock;
+    sort.value = state.sort;
+    count.textContent = '載入商品中';
+    let categories;
+    let rows;
+    try {
+      [categories, rows] = await Promise.all([json('data/categories.json'), products()]);
+    } catch {
+      count.textContent = '';
+      list.replaceChildren(message('無法載入商品資料', '請重新載入頁面。', '重新載入', () => location.reload()));
+      return;
+    }
+    rows = rows.filter((product) => product.cat);
+    const byKey = new Map(categories.map((category) => [category.key, category]));
+    if (!byKey.has(state.cat)) state.cat = '';
+    if (!byKey.get(state.cat)?.subs.some((sub) => sub.key === state.sub)) state.sub = '';
+    // 載入期間使用者可能已經改過條件，以畫面上的為準
+    Object.assign(state, { sale: sale.checked, stock: stock.checked, sort: sort.value });
+
+    const priceOrder = (direction) => (a, b) => {
+      const pa = Number.isFinite(a.price), pb = Number.isFinite(b.price);
+      if (pa !== pb) return pa ? -1 : 1;
+      return pa ? direction * (a.price - b.price) : 0;
+    };
+    const orders = {
+      discount: (a, b) => discountRate(b) - discountRate(a) || priceOrder(1)(a, b),
+      'price-asc': priceOrder(1),
+      'price-desc': priceOrder(-1),
+    };
+
+    function remember() {
+      const url = new URL(location.href);
+      url.search = '';
+      if (state.cat) url.searchParams.set('cat', state.cat);
+      if (state.sub) url.searchParams.set('sub', state.sub);
+      if (state.sale) url.searchParams.set('sale', '1');
+      if (state.stock) url.searchParams.set('stock', '1');
+      if (state.sort !== 'discount') url.searchParams.set('sort', state.sort);
+      window.history.replaceState(null, '', url);
+    }
+
+    function chip(key, label, total) {
+      const button = el('button', 'secondary chip');
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(state.sub === key));
+      button.append(el('span', '', label), el('span', 'count', number.format(total)));
+      button.addEventListener('click', () => {
+        state.sub = key;
+        render();
+        subs.querySelector('[aria-pressed="true"]')?.focus();
+      });
+      return button;
+    }
+
+    function render(moveFocus = false) {
+      const category = byKey.get(state.cat);
+      for (const link of nav.querySelectorAll('a')) {
+        if (link.dataset.cat === state.cat) {
+          link.setAttribute('aria-current', 'true');
+          const strip = nav.parentElement;
+          strip.scrollLeft += link.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+        } else link.removeAttribute('aria-current');
+      }
+      const sub = category?.subs.find((item) => item.key === state.sub);
+      title.textContent = category ? category.name + (sub ? '：' + sub.name : '') : '全部商品';
+      subs.replaceChildren();
+      subs.hidden = !category || category.subs.length < 2;
+      if (!subs.hidden) {
+        subs.append(chip('', '全部', category.count), ...category.subs.map((item) => chip(item.key, item.name, item.count)));
+      }
+      const matches = rows.filter((product) => (!state.cat || product.cat === state.cat)
+        && (!state.sub || product.sub === state.sub)
+        && (!state.sale || discountRate(product) > 0)
+        && (!state.stock || !product.status)).sort(orders[state.sort]);
+      count.textContent = '共 ' + number.format(matches.length) + ' 項';
+      list.replaceChildren();
+      if (matches.length) pages(list, matches, browseCard, 60);
+      else list.append(message('這個條件沒有商品', '可以取消「只看特價」或「只看有貨」，或換一個分類。', '清除篩選', () => {
+        state.sale = sale.checked = false;
+        state.stock = stock.checked = false;
+        render(true);
+      }));
+      remember();
+      if (moveFocus) title.focus();
+    }
+
+    nav.addEventListener('click', (event) => {
+      const link = event.target.closest('a[data-cat]');
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+      event.preventDefault();
+      state.cat = byKey.has(link.dataset.cat) ? link.dataset.cat : '';
+      state.sub = '';
+      render(true);
+    });
+    sale.addEventListener('change', () => { state.sale = sale.checked; render(); });
+    stock.addEventListener('change', () => { state.stock = stock.checked; render(); });
+    sort.addEventListener('change', () => { state.sort = sort.value; render(); });
+    render();
   }
 
   function chartMessage(figure, title, explanation) {
@@ -374,4 +516,5 @@
   if (page === 'home') home();
   if (page === 'product') product();
   if (page === 'compare') compare();
+  if (page === 'browse') browse();
 })();

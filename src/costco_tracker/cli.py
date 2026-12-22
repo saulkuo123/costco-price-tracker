@@ -13,7 +13,7 @@ from .catalog import (
     CatalogCrawler,
     format_zh_summary,
 )
-from .site import build_site
+from .site import build_site, create_server
 
 SORT_CHOICES = ["relevance", "price-asc", "price-desc", "name-asc", "name-desc", "newest"]
 
@@ -72,6 +72,10 @@ def build_parser() -> argparse.ArgumentParser:
     site.add_argument("--date", help="台北基準日 YYYY-MM-DD（預設最近抓取日）")
     site.add_argument("--images", default="remote", help="圖片模式 remote 或 none")
 
+    serve = sub.add_parser("serve", help="在本機預覽網站（瀏覽器不留存舊頁面）")
+    serve.add_argument("--dir", default="site/", help="網站目錄")
+    serve.add_argument("--port", type=int, default=8000, help="連接埠（預設 8000）")
+
     return parser
 
 
@@ -80,6 +84,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "build-site":
         exit_code = _cmd_build_site(args)
+    elif args.command == "serve":
+        exit_code = _cmd_serve(args)
     elif args.command == "crawl-all":
         exit_code = _cmd_crawl_all(parser, args)
     else:
@@ -211,6 +217,21 @@ def _cmd_build_site(args: argparse.Namespace) -> int:
         samples = "、".join(ascii(code) for code in result.skipped_codes[:5])
         print(f"略過 {len(result.skipped_codes)} 個無效或重複品號：{samples}", file=sys.stderr)
     print(f"網站建立完成，共 {result.products:,} 項商品。基準日 {result.reference}。")
+    return 0
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    try:
+        server = create_server(args.dir, args.port)
+    except (OSError, ValueError, OverflowError) as exc:
+        print(f"無法啟動預覽：{exc}", file=sys.stderr)
+        return 1
+    with server:
+        print(f"網站預覽：http://127.0.0.1:{server.server_address[1]}/（按 Ctrl+C 停止）", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
     return 0
 
 

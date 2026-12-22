@@ -3,9 +3,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import threading
 import time
 from datetime import date, datetime
 from pathlib import Path
+from urllib.request import urlopen
 
 import pytest
 from bs4 import BeautifulSoup
@@ -60,17 +63,18 @@ def test_home_sections_use_last_daily_prices_and_visible_discounts(tmp_path):
 
     assert cli_status("build-site", "--db", str(db), "--out", str(out)) == 0
     home = read_html(out / "index.html")
-    assert home.select_one(".lead-story a")["href"] == "p/lead.html"
-    assert home.select_one(".lead-story .delta").text == "較前次紀錄（2026/12/02）降 $300"
-    assert urls(home.select_one("#drops")) == ["p/ending.html", "p/drop.html"]
-    assert "$5" in home.select_one('#drops [href="p/drop.html"] .delta').text
+    # 依降價比例排序：ending 降 50%，lead 降 30%（金額較大但比例較小）
+    assert home.select_one(".lead-story a")["href"] == "p/ending.html"
+    assert home.select_one(".lead-story .delta").text == "3 天內降 $50（50%）"
+    assert urls(home.select_one("#drops")) == ["p/lead.html", "p/drop.html"]
+    assert home.select_one('#drops [href="p/drop.html"] .delta').text == "3 天內降 $5（4%）"
     assert urls(home.select_one("#ending")) == ["p/ending.html"]
     assert urls(home.select_one("#deals")) == ["p/ending.html", "p/lead.html"]
     assert "p/null.html" in urls(home.select_one("#new_arrivals"))
     assert urls(home.select_one("#restocked")) == ["p/restock.html"]
     assert urls(home.select_one("#out_of_stock")) == ["p/out.html"]
     assert home.select_one("#out_of_stock h2").text == "最近缺貨"
-    assert home.select_one(".lead-label").text == "今日降最多"
+    assert home.select_one(".lead-label").text == "3 天內降最多"
     assert home.select_one("#ending .shelf-heading p").text == "3 天內截止（至 12/7）"
     assert urls(home.select_one("#delisted")) == ["p/missing.html"]
     assert home.select_one("footer time")["datetime"] == "2026-12-04"
@@ -91,6 +95,226 @@ def test_home_sections_use_last_daily_prices_and_visible_discounts(tmp_path):
     assert cli_status("build-site", "--db", str(db), "--out", str(out), "--date", "2026-12-04") == 0
     assert read_html(out / "p/missing.html").select_one(".verdict h2").text == "商品已下架"
     assert history(out, "drop")["rows"][-1][1] == 115
+
+
+def test_drop_shelf_covers_three_days_and_shows_percent(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    background = filler(50)
+    prices = {  # 12/1 到 12/5 每天的售價；首頁基準日 12/5，三天內是 12/3～12/5
+        "older": [1000, 900, 900, 900, 900],      # 12/2 降價，超過三天
+        "recent": [1000, 1000, 800, 800, 800],    # 12/3 降價
+        "rebound": [1000, 1000, 800, 800, 1000],  # 降了又漲回去
+        "today": [500, 500, 500, 500, 450],       # 今天降價
+    }
+    sale = product("sale", price=479, base_price=579)
+    for day in range(1, 6):
+        snapshot(folder, day, *(product(code, price=p[day - 1]) for code, p in prices.items()), sale, *background)
+    ingest_directory(folder, db)
+
+    assert cli_status("build-site", "--db", str(db), "--out", str(out)) == 0
+    home = read_html(out / "index.html")
+    assert home.select_one(".lead-label").text == "3 天內降最多"
+    assert home.select_one(".lead-story a")["href"] == "p/recent.html"
+    assert home.select_one(".lead-story .delta").text == "3 天內降 $200（20%）"
+    assert home.select_one("#drops h2").text == "3 天內降價"
+    assert home.select_one("#drops .shelf-heading p").text == "12/3～12/5 降價，依降價比例排列"
+    assert urls(home.select_one("#drops")) == ["p/today.html"]
+    assert home.select_one('#drops [href="p/today.html"] .delta').text == "3 天內降 $50（10%）"
+    # 商品頁的購買建議也要有比例
+    def verdict(code):
+        box = read_html(out / f"p/{code}.html").select_one(".verdict")
+        return box.select_one("h2").text, box.select("p")[1].text
+    assert verdict("today") == ("比昨天便宜", "較前日降 $50（10%）。")
+    assert verdict("recent") == ("3 天內降價", "3 天內降 $200（20%）。")
+    assert verdict("sale") == ("現在買比原價省 $100（17%）", "")
+
+
+def test_product_page_always_shows_percent_off_regular_price(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    for day, prices in enumerate(((900, 900), (900, 900), (900, 900), (800, 900), (800, 700)), 1):
+        snapshot(folder, day, *(product(code, price=price, base_price=1000)
+                                for code, price in zip(("recent", "today"), prices)), *filler(50))
+    ingest_directory(folder, db)
+    site.build_site(db, out)
+
+    def explanation(code):
+        return read_html(out / f"p/{code}.html").select(".verdict p")[1].text
+    assert explanation("today") == "較前日降 $200（22%）。比原價省 $300（30%）。"
+    assert explanation("recent") == "3 天內降 $100（11%）。比原價省 $200（20%）。"
+
+
+@pytest.mark.parametrize("status", ["new", "tie"])
+def test_record_low_verdict_keeps_percent_off_regular_price(status):
+    item = site.SiteProduct(
+        code="low", name="low", english_name=None, image=None, url=None, unit=None, pickup_only=False,
+        history=[{"price": 479, "base_price": 579, "stock_status": "inStock"}], delisted=None,
+        saving=100, low_status=status,
+    )
+    assert "比原價省 $100（17%）" in site._verdict(item, "較前日")[1]
+
+
+def test_home_hides_excluded_categories_but_browse_keeps_them(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    paths = {
+        "ring": ["Jewelry-Gold", "Diamond"], "bulk": ["Business-Delivery", "Hardware"],
+        "watch": ["Clothing-Accessories", "Watches"],
+        "shades": ["Clothing-Accessories", "Sunglasses-Eyeglasses"],
+        "shoes": ["Clothing-Accessories", "Shoes"],
+    }
+    for day, price in ((1, 1000), (2, 500)):
+        snapshot(folder, day, *(product(code, category_path=path, price=price, base_price=1000)
+                                for code, path in paths.items()), *filler(50))
+    ingest_directory(folder, db)
+    site.build_site(db, out)
+    home = read_html(out / "index.html")
+    linked = {a["href"] for a in home.select('a[href^="p/"]')}
+    assert linked == {"p/shoes.html"}
+    assert "手錶" in home.select_one(".home-note").text
+    assert home.select_one(".home-note a")["href"] == "browse.html"
+    rows = {row["code"] for row in json.loads((out / "data/products.json").read_text())}
+    assert set(paths) <= rows
+    assert all((out / f"p/{code}.html").exists() for code in paths)
+
+
+def test_every_page_has_full_nav_and_versioned_assets(tmp_path, monkeypatch):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    snapshot(folder, 1, product("one"))
+    ingest_directory(folder, db)
+
+    def versions():
+        site.build_site(db, out)
+        found = set()
+        for path in out.rglob("*.html"):
+            page = read_html(path)
+            nav = [a.text for a in page.select('nav[aria-label="主要導覽"] a')]
+            assert nav == ["找商品", "逛分類", "比價格"], path
+            for value in [t["href"] for t in page.select("link")] + [t["src"] for t in page.select("script")]:
+                name, _, version = value.partition("?v=")
+                assert (path.parent / name).is_file() and version, value
+                found.add(version)
+        assert len(found) == 1
+        return found
+
+    before = versions()
+    changed = tmp_path / "assets"
+    shutil.copytree(site.ASSETS, changed)
+    (changed / "site.js").write_text("// changed")
+    monkeypatch.setattr(site, "ASSETS", changed)
+    assert versions() != before
+
+
+def test_serve_forbids_browser_from_storing_files(tmp_path):
+    (tmp_path / "index.html").write_text("first")
+    server = site.create_server(tmp_path, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert server.server_address[0] == "127.0.0.1"
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        with urlopen(url) as response:
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.read() == b"first"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_home_hides_excluded_products_that_lost_their_category(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    names = {"shades": "ETRO 太陽眼鏡 金色", "gold": "24K黃金戒指 200厘", "ring": "1.08克拉 鉑金戒指",
+             "coffee": "黃金烘焙綜合咖啡豆", "brush": "智能鑽石刷頭 7入"}
+    for day, price in ((1, 1000), (2, 500)):
+        snapshot(folder, day, *(product(code, name=name, category_path=[], price=price, base_price=1000)
+                                for code, name in names.items()), *filler(50))
+    ingest_directory(folder, db)
+    site.build_site(db, out)
+    linked = {a["href"] for a in read_html(out / "index.html").select('a[href^="p/"]')}
+    assert linked == {"p/coffee.html", "p/brush.html"}
+
+
+def test_home_does_not_claim_no_drops_without_a_price_before_the_window(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    for day, price in ((3, 1000), (4, 800)):
+        snapshot(folder, day, product("one", price=price, base_price=1000), *filler(50))
+    ingest_directory(folder, db)
+    site.build_site(db, out)
+    home = read_html(out / "index.html")
+    assert home.select_one(".lead-empty h2").text == "價格紀錄剛開始累積"
+    assert home.select_one("#drops .shelf-empty").text == "還沒有 3 天前的價格可以比較"
+
+
+def test_browse_excludes_products_not_yet_seen_and_marks_unknown_stock(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    food = ["Food-Dining", "Snacks"]
+    first = [product("old", category_path=food), product("unknown", category_path=food, stock_status=None)]
+    snapshot(folder, 1, *first)
+    snapshot(folder, 2, *first, product("later", category_path=food))
+    ingest_directory(folder, db)
+    site.build_site(db, out, reference=date(2026, 12, 1))
+    rows = {row["code"]: row for row in json.loads((out / "data/products.json").read_text())}
+    assert "cat" not in rows["later"] and rows["old"]["cat"] == "Food-Dining"
+    assert "status" not in rows["old"] and rows["unknown"]["status"] == "庫存未公開"
+    assert json.loads((out / "data/categories.json").read_text())[0]["count"] == 2
+
+
+@pytest.mark.parametrize(("amount", "base", "label"), [
+    (4, 1000, "（不到 1%）"), (125, 1000, "（13%）"), (100, 579, "（17%）"),
+])
+def test_percent_label_rounds_half_up_and_keeps_small_discounts(amount, base, label):
+    assert site._percent(amount, base) == label
+
+
+def test_out_of_stock_verdict_keeps_percent_off_regular_price():
+    item = site.SiteProduct(
+        code="out", name="out", english_name=None, image=None, url=None, unit=None, pickup_only=False,
+        history=[{"price": 479, "base_price": 589, "stock_status": "outOfStock"}], delisted=None, saving=110,
+    )
+    assert site._verdict(item, "較前日") == ("線上缺貨", "可以等補貨再看價格。比原價省 $110（19%）。")
+
+
+def test_serve_rejects_missing_site(tmp_path, capsys):
+    assert cli_status("serve", "--dir", str(tmp_path / "none")) == 1
+    assert "build-site" in capsys.readouterr().err
+
+
+def test_browse_page_groups_products_by_chinese_category(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    snapshot(
+        folder, 1,
+        product("snack", category_path=["Food-Dining", "Snacks", "Chips"], price=80, base_price=100),
+        product("drink", category_path=["Food-Dining", "Drinks"], price=50, base_price=50),
+        product("shoes", category_path=["Clothing-Accessories", "Shoes"]),
+        product("watch", category_path=["Clothing-Accessories", "Watches"]),
+        product("ring", category_path=["Jewelry-Gold", "Diamond"]),
+        product("tire", category_path=["Tire", "Michelin-205-55-R16"]),
+        product("brand", category_path=["3M"]),
+        product("odd", category_path=["Sports-Lifestyle", "Tickets-Voucher"]),
+    )
+    ingest_directory(folder, db)
+    assert cli_status("build-site", "--db", str(db), "--out", str(out)) == 0
+
+    categories = json.loads((out / "data/categories.json").read_text())
+    # 依商品數排序；不常逛的珠寶排在後面，「其他」固定最後
+    assert [c["key"] for c in categories] == [
+        "Clothing-Accessories", "Food-Dining", "Sports-Lifestyle", "Tire", "Jewelry-Gold", "other"]
+    food = categories[1]
+    assert (food["name"], food["count"]) == ("食品", 2)
+    assert food["subs"] == [{"key": "Drinks", "name": "飲料", "count": 1}, {"key": "Snacks", "name": "零食", "count": 1}]
+    assert [s["name"] for s in categories[0]["subs"]] == ["鞋", "手錶"]
+    assert categories[2]["subs"] == [{"key": "other", "name": "其他", "count": 1}]
+    assert categories[3]["subs"] == [] and categories[5] == {"key": "other", "name": "其他", "count": 1, "subs": []}
+
+    rows = {row["code"]: row for row in json.loads((out / "data/products.json").read_text())}
+    assert (rows["snack"]["cat"], rows["snack"]["sub"], rows["snack"]["base"]) == ("Food-Dining", "Snacks", 100)
+    assert "base" not in rows["drink"]
+    assert rows["tire"]["cat"] == "Tire" and "sub" not in rows["tire"]
+    assert rows["brand"]["cat"] == "other"
+
+    page = read_html(out / "browse.html")
+    assert page.select_one('nav[aria-label="主要導覽"] [aria-current]').text == "逛分類"
+    links = page.select("#browse-categories a")
+    assert [a.text for a in links[:2]] == ["全部商品8", "服飾配件2"]
+    assert links[2]["href"] == "browse.html?cat=Food-Dining"
+    assert "逛分類" in [a.text for a in read_html(out / "index.html").select('nav[aria-label="主要導覽"] a')]
 
 
 def test_empty_home_sections_and_product_fields(tmp_path):

@@ -56,7 +56,7 @@ uv run costco-tracker db-rebuild --snapshots data/snapshots --db data/prices.db 
 `build-site` writes HTML, CSS, JavaScript, and JSON to `site/`. Pages load product images from Costco by default. Pass `--images none` to omit them. Serve the files over HTTP so search and charts can load their JSON, then open `http://127.0.0.1:8000/`.
 
 ```sh
-uv run python -m http.server 8000 --bind 127.0.0.1 --directory site
+uv run costco-tracker serve
 ```
 
 ## Data files
