@@ -2431,3 +2431,23 @@ def test_five_consecutive_short_and_failed_pages_end_run(tmp_path: Path) -> None
     requested_pages = {c["params"]["currentPage"] for c in s2.calls}
     assert 9 in requested_pages
     assert 10 not in requested_pages
+
+
+def test_short_retry_retains_largest_total(tmp_path):
+    clock = FakeClock(start=0.0)
+    responses = iter([(2, 200, 99), (1, 100, 100)])
+
+    def handler(url, params, timeout, allow_redirects):
+        pages, total, count = next(responses, (1, 100, 0))
+        return FakeResponse(json_data={
+            "pagination": {"totalPages": pages, "totalResults": total},
+            "products": [_make_product(f"{total}-{i}") for i in range(count)],
+        })
+
+    crawler = CatalogCrawler(session=FakeSession(handler, clock), clock=clock,
+                             sleep=clock.sleep, now_fn=_fixed_taipei_now())
+    result = crawler.crawl(tmp_path, page_size=100)
+    assert not result.complete
+    assert result.totals_decreased
+    assert (result.total_results_min, result.total_results_max) == (100, 200)
+    assert result.unique_products == 100
