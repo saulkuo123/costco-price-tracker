@@ -1,4 +1,4 @@
-/* Search and compare read only the generated, same-origin catalog and histories. */
+/* Search and compare read only the generated, same-origin catalog and product pages. */
 (() => {
   'use strict';
   const main = document.getElementById('main');
@@ -25,16 +25,27 @@
     return link;
   }
 
-  async function json(path) {
+  async function load(path) {
     const response = await fetch(root + path, { cache: 'no-cache' });
     if (!response.ok) throw new Error('讀取網站資料失敗');
-    return response.json();
+    return response;
+  }
+
+  async function json(path) {
+    return (await load(path)).json();
+  }
+
+  // Each product page carries its own price history; parsing it never runs or loads its content.
+  async function pageHistory(code) {
+    const text = await (await load('p/' + encodeURIComponent(code) + '.html')).text();
+    const figure = new DOMParser().parseFromString(text, 'text/html').querySelector('figure[data-history]');
+    return JSON.parse(figure.dataset.history);
   }
 
   function historyFor(code) {
     if (!codePattern.test(code)) return Promise.reject(new Error('品號格式不符'));
     if (!histories.has(code)) {
-      const pending = json('data/history/' + encodeURIComponent(code) + '.json').catch((error) => {
+      const pending = pageHistory(code).catch((error) => {
         histories.delete(code);
         throw error;
       });
@@ -396,11 +407,10 @@
     figure.replaceChildren(caption, el('p', 'chart-empty', explanation));
   }
 
-  async function product() {
+  function product() {
     const figure = main.querySelector('figure');
-    const code = figure.dataset.code;
     try {
-      window.PriceChart.mount(figure, [await historyFor(code)]);
+      window.PriceChart.mount(figure, [JSON.parse(figure.dataset.history)]);
     } catch {
       chartMessage(figure, '價格歷史', '無法載入價格紀錄，請重新整理頁面。');
     }

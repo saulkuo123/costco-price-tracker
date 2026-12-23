@@ -229,8 +229,12 @@ def _date(day: str | None) -> str:
     return f'<time datetime="{_text(day)}">{_text(day.replace("-", "/"))}</time>'
 
 
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
 def _write_json(path: Path, value: object) -> None:
-    payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    payload = _json(value)
     path.write_text(payload.translate({
         ord("<"): r"\u003c", ord(">"): r"\u003e", ord("&"): r"\u0026",
         0x2028: r"\u2028", 0x2029: r"\u2029",
@@ -497,7 +501,7 @@ def _stock_history(product: SiteProduct) -> str:
     return f'<section class="inventory"><h2>線上庫存紀錄</h2>{timeline}</section>'
 
 
-def _product(product: SiteProduct, reference: date, previous: str | None, mature: bool) -> str:
+def _product(product: SiteProduct, chart: Row, reference: date, previous: str | None, mature: bool) -> str:
     comparison = _comparison(reference, previous)
     headline, explanation = _verdict(product, comparison)
     regular = product.current.get("base_price")
@@ -537,7 +541,7 @@ def _product(product: SiteProduct, reference: date, previous: str | None, mature
         </div>
       </div>
       <div class="a-product-bottom">
-        <div><figure class="chart-panel" data-code="{_text(product.code)}"><figcaption class="chart-heading"><h2>價格歷史</h2></figcaption>
+        <div><figure class="chart-panel" data-history="{_text(_json(chart))}"><figcaption class="chart-heading"><h2>價格歷史</h2></figcaption>
           <p class="chart-empty">載入價格紀錄中</p><noscript>請啟用 JavaScript 以查看價格紀錄。</noscript></figure>{note}</div>
         <aside class="a-product-aside"><h2>商品資訊</h2>{_facts(product)}{_stock_history(product)}</aside>
       </div>'''
@@ -699,8 +703,7 @@ def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> Bui
     _asset_version.cache_clear()
     shutil.copytree(ASSETS, stage / "assets")
     (stage / "p").mkdir()
-    history_dir = stage / "data" / "history"
-    history_dir.mkdir(parents=True)
+    (stage / "data").mkdir()
     sections = defaultdict(list)
     index = []
     skipped = []
@@ -716,8 +719,8 @@ def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> Bui
             if product.end and (date.fromisoformat(product.end) - reference).days <= 3:
                 sections["ending"].append(product)
         chart = _chart_data(product)
-        _write_json(history_dir / f"{product.code}.json", chart)
-        markup = _layout("product", product.name, _product(product, reference, previous, mature), data_date, images)
+        # 價格紀錄放在商品頁裡，不另存檔案：免費的網站空間有檔案數上限
+        markup = _layout("product", product.name, _product(product, chart, reference, previous, mature), data_date, images)
         (stage / "p" / f"{product.code}.html").write_text(markup, encoding="utf-8")
         row = {"code": product.code, "name": product.name}
         # 有分類欄位的商品才會列在「逛分類」；指定較早日期時，還沒出現的商品不算上架
