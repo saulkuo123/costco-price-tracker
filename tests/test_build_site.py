@@ -215,6 +215,14 @@ def test_each_product_adds_only_one_file(tmp_path):
     assert not (out / "data/history").exists()
 
 
+def test_site_asks_search_engines_not_to_index_any_page(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    snapshot(folder, 1, product("one"))
+    ingest_directory(folder, db)
+    site.build_site(db, out)
+    assert (out / "_headers").read_text() == "/*\n  X-Robots-Tag: noindex\n"
+
+
 def test_serve_forbids_browser_from_storing_files(tmp_path):
     (tmp_path / "index.html").write_text("first")
     server = site.create_server(tmp_path, 0)
