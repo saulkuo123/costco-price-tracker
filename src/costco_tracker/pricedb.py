@@ -239,7 +239,7 @@ class _Batch:
 
 @dataclass
 class _ExistingDB:
-    run_ids: set[str] = field(default_factory=set)
+    runs: dict[str, sqlite3.Row] = field(default_factory=dict)
     approvals: list[_Approval] = field(default_factory=list)
     legacy_approval_cache: bool = False
 
@@ -1225,7 +1225,7 @@ def _read_existing_runs(conn: sqlite3.Connection) -> _ExistingDB:
         columns = conn.execute("PRAGMA table_info(runs)")
         if not any(column["name"] == "run_id" for column in columns):
             return _ExistingDB()
-        existing = _ExistingDB({row["run_id"] for row in conn.execute("SELECT run_id FROM runs")})
+        existing = _ExistingDB({row["run_id"]: row for row in conn.execute("SELECT * FROM runs")})
         existing.legacy_approval_cache = conn.execute("PRAGMA user_version").fetchone()[0] == 3
         if conn.execute(
             "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mass_absence_approvals'"
@@ -1341,13 +1341,30 @@ def rebuild_database(
 
         existing = _existing_runs(db, result, force=force)
         run_ids = {run.run_id for run in runs}
-        missing = sorted(existing.run_ids - run_ids)
+        missing = sorted(existing.runs.keys() - run_ids)
         if missing:
             details = f"原資料庫有 {len(missing)} 批不在本次快照：{'、'.join(missing[:_SAMPLE_LIMIT])}"
             if not force:
                 result.refused.append(f"{details}。若確定移除，請加上 --force。")
                 raise RebuildBlocked(result)
             result.warnings.append(f"{details}，已依 --force 同意移除。")
+        for run in runs:
+            previous = existing.runs.get(run.run_id)
+            if previous is None:
+                continue
+            differences = [
+                f"{key}: {previous[key]!r} → {value!r}"
+                for key, value in asdict(run).items()
+                if key in previous.keys() and previous[key] != value
+            ]
+            if differences:
+                details = f"{run.run_id} 快照與原資料庫不符：{', '.join(differences)}"
+                if force:
+                    result.warnings.append(f"{details}，已依 --force 同意替換。")
+                else:
+                    result.refused.append(f"{details}。若確定替換，請加上 --force。")
+        if result.refused:
+            raise RebuildBlocked(result)
         # Version 3 stored approvals only in SQLite. Carry them into the
         # ledger once when rebuilding that version into version 4.
         migrate_approvals = (

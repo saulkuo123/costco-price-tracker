@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     db_rebuild.add_argument(
         "--force", action="store_true",
-        help="允許移除來源缺少的已入庫批次，或取代無本專案識別碼的毀損 SQLite",
+        help="允許移除來源缺少的已入庫批次、替換和快照不符的批次，或取代無本專案識別碼的毀損 SQLite",
     )
     db_events.add_argument("--days", type=int, default=7, help="查詢天數（含基準日）")
     db_events.add_argument("--type", choices=pricedb.EVENT_TYPES, help="事件類型")

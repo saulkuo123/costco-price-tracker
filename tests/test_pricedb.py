@@ -1582,3 +1582,22 @@ def test_shrink_warning_survives_retry_until_recovery(tmp_path, capsys):
     snapshot(folder, 3, *catalog)
     assert cli_status(*args) == 0
     assert cli_status(*args) == 0
+
+
+@pytest.mark.parametrize("field", ["unique_products", "finished_at"])
+def test_replaced_snapshot_requires_force(tmp_path, capsys, field):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    records = filler(2)
+    run_id = snapshot(folder, 1, *records)
+    ingest_directory(folder, db)
+    old = db.read_bytes()
+    if field == "unique_products":
+        snapshot(folder, 1, records[0])
+    else:
+        snapshot(folder, 1, *records, finished_at="2026-12-01T12:05:00+08:00")
+    args = ("db-rebuild", "--db", str(db), "--snapshots", str(folder))
+    assert cli_status(*args) == 2
+    err = capsys.readouterr().err
+    assert run_id in err and field in err and "--force" in err
+    assert db.read_bytes() == old
+    assert cli_status(*args, "--force") == 0

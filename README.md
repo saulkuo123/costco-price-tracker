@@ -45,6 +45,8 @@ uv run costco-tracker db-events --db data/prices.db --days 7
 uv run costco-tracker db-events --db data/prices.db --days 7 --type restocked
 ```
 
+`db-rebuild` first compares the snapshots with the existing database. If a stored batch is missing from the snapshots, or its recorded details (such as the product count or finish time) no longer match, the command lists the differences, exits with code `2`, and leaves the database unchanged. Add `--force` only after you confirm that the snapshots are correct.
+
 If the approvals file is missing records that are still stored in the existing database, rebuild and restore them with this command.
 
 ```sh
