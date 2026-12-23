@@ -59,6 +59,25 @@ uv run costco-tracker db-rebuild --snapshots data/snapshots --db data/prices.db 
 uv run costco-tracker serve
 ```
 
+## 上線網站
+
+`deploy/` 是 Cloudflare Workers 的設定。安裝並登入 `cf` 指令後，先建立網站再上傳。只會上傳 `site/` 裡的檔案。
+
+```sh
+cd deploy
+cf deploy ../site
+```
+
+每一頁都會送出 `X-Robots-Tag: noindex`，搜尋引擎不會收錄。
+
+## 執行測試
+
+每個 PR 都會由 GitHub Actions 自動測試。在本機執行：
+
+```sh
+uv run --extra dev pytest
+```
+
 ## 資料檔案
 
 | 路徑 | 內容 |
