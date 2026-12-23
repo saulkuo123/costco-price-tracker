@@ -59,6 +59,25 @@ uv run costco-tracker db-rebuild --snapshots data/snapshots --db data/prices.db 
 uv run costco-tracker serve
 ```
 
+## Publish the site
+
+`deploy/` holds the Cloudflare Workers configuration. With the `cf` CLI installed and signed in, build the site, then upload it. Only the files in `site/` are uploaded.
+
+```sh
+cd deploy
+cf deploy ../site
+```
+
+Every page is served with `X-Robots-Tag: noindex`, so search engines do not list the site.
+
+## Run the tests
+
+GitHub Actions runs the tests on every pull request. Run them locally with this command.
+
+```sh
+uv run --extra dev pytest
+```
+
 ## Data files
 
 | Path | Contents |
