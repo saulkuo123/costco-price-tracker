@@ -736,16 +736,31 @@ def _apply_approval(conn: sqlite3.Connection, approval: _Approval) -> int:
 
 
 def _update_absence_warnings(conn: sqlite3.Connection, result: IngestResult) -> None:
-    for row in conn.execute(
-        """SELECT run_id FROM runs WHERE absence_reason = 'below_previous_size'
-           AND (absence_usable = 1 OR EXISTS (
+    # Restore a warning on unchanged retries, without counting past batches again.
+    pending = list(conn.execute(
+        """SELECT run_id, unique_products, previous_absence_unique_products FROM runs
+           WHERE absence_reason = 'below_previous_size' AND absence_usable = 0
+             AND run_no > COALESCE((SELECT MAX(run_no) FROM runs WHERE absence_baseline = 1), 0)
+             AND NOT EXISTS (
                SELECT 1 FROM runs b JOIN mass_absence_approvals a ON a.run_no = b.run_no
                WHERE a.kind = 'baseline' AND b.run_no < runs.run_no
                  AND a.applied_after_run >= runs.run_no
                  AND runs.unique_products * 100 >= b.unique_products * 97
-           ))"""
-    ):
-        result.absence_warnings.pop(row["run_id"], None)
+             )
+           ORDER BY run_no"""
+    ))
+    pending_ids = {row["run_id"] for row in pending}
+    for row in conn.execute("SELECT run_id FROM runs WHERE absence_reason = ?", (_BELOW_PREVIOUS_SIZE,)):
+        if row["run_id"] not in pending_ids:
+            result.absence_warnings.pop(row["run_id"], None)
+    if pending and pending_ids.isdisjoint(result.absence_warnings):
+        row = pending[-1]
+        run_id = row["run_id"]
+        result.absence_warnings[run_id] = (
+            f"{run_id} 延後缺席判定：{_ABSENCE_REASONS[_BELOW_PREVIOUS_SIZE]}"
+            f"（商品 {row['unique_products']}，前一完整批次 {row['previous_absence_unique_products']}）"
+            f"。建議從本次縮減最早批次開始：db-ingest --accept-mass-absence {pending[0]['run_id']}。"
+        )
     for hold in _pending_holds(conn):
         run_id, remaining = hold["run_id"], hold["remaining"]
         result.absence_warnings[run_id] = (

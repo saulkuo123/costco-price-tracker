@@ -1568,3 +1568,17 @@ def test_shrunken_streak_recommends_earliest_run_even_when_accepting_later_is_al
     with PriceDB(db) as prices:
         events = prices.recent_events(date(2026, 12, 4), 4, "disappeared")
         assert len(events) == 8 and {event["run_id"] for event in events} == {confirming}
+
+
+def test_shrink_warning_survives_retry_until_recovery(tmp_path, capsys):
+    folder, db = tmp_path / "snapshots", tmp_path / "prices.db"
+    catalog = filler(200)
+    snapshot(folder, 1, *catalog)
+    anchor = snapshot(folder, 2, *catalog[:100])
+    args = ("db-ingest", "--db", str(db), "--snapshots", str(folder))
+    for _ in range(2):
+        assert cli_status(*args) == 3
+        assert f"--accept-mass-absence {anchor}" in capsys.readouterr().err
+    snapshot(folder, 3, *catalog)
+    assert cli_status(*args) == 0
+    assert cli_status(*args) == 0
