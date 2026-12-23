@@ -757,6 +757,8 @@ def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> Bui
     categories = _category_index(category_counts)
     _write_json(stage / "data" / "categories.json", categories)
     (stage / "browse.html").write_text(_layout("browse", "逛分類", _browse(categories), data_date, images), encoding="utf-8")
+    # Cloudflare 會讀這個檔案。目前只給朋友看，要讓搜尋引擎收錄時再移除
+    (stage / "_headers").write_text("/*\n  X-Robots-Tag: noindex\n", encoding="utf-8")
     (stage / _SITE_MARKER).write_text("costco-tracker static site\n", encoding="utf-8")
     return BuildResult(len(index), reference, tuple(skipped))
 
