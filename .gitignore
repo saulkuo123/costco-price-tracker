@@ -35,3 +35,6 @@ data/snapshots/
 
 # Packaging
 *.egg-info/
+
+# Cloudflare deploy output
+/deploy/.cloudflare/
