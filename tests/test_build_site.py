@@ -23,7 +23,7 @@ def read_html(path: Path):
 
 
 def history(out: Path, code: str):
-    return json.loads((out / "data" / "history" / f"{code}.json").read_text())
+    return json.loads(read_html(out / "p" / f"{code}.html").select_one("figure")["data-history"])
 
 
 def urls(section):
@@ -201,6 +201,18 @@ def test_every_page_has_full_nav_and_versioned_assets(tmp_path, monkeypatch):
     (changed / "site.js").write_text("// changed")
     monkeypatch.setattr(site, "ASSETS", changed)
     assert versions() != before
+
+
+def test_each_product_adds_only_one_file(tmp_path):
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    counts = []
+    for day, size in ((1, 10), (2, 30)):
+        snapshot(folder, day, *filler(size))
+        ingest_directory(folder, db)
+        site.build_site(db, out)
+        counts.append(sum(path.is_file() for path in out.rglob("*")))
+    assert counts[1] - counts[0] == 20
+    assert not (out / "data/history").exists()
 
 
 def test_serve_forbids_browser_from_storing_files(tmp_path):
