@@ -5,16 +5,17 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "costco-price-tracker"
 version = "0.1.0"
-description = "MVP Costco public product crawler with SQLite/CSV export, price diffing, and notifications."
+description = "Costco Taiwan catalog snapshots, price and stock history, and static site."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "requests>=2.32.0",
-  "beautifulsoup4>=4.12.0",
 ]
 
 [project.optional-dependencies]
 dev = [
+  # 更舊的 Python 只能裝到有已知漏洞的 soupsieve
+  "beautifulsoup4>=4.15.0; python_full_version >= '3.11.5'",
   "pytest>=8.2.0",
 ]
 
@@ -30,3 +31,6 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+costco_tracker = ["site_assets/*.css", "site_assets/*.js"]

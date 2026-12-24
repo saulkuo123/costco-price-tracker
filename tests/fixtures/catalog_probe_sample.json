@@ -1,0 +1,463 @@
+{
+  "pagination": {
+    "currentPage": 0,
+    "pageSize": 6,
+    "sort": "relevance",
+    "totalPages": 1,
+    "totalResults": 6
+  },
+  "products": [
+    {
+      "code": "163007",
+      "name": "徠芬 往復式電動刮鬍刀 P3",
+      "englishName": "Laifen Electric Shaver P3",
+      "url": "/Televisions-Appliances/Small-Appliances/Hair-Skin-Care-Tools/Laifen-Electric-Shaver-P3/p/163007",
+      "averageRating": 0.0,
+      "warehousePickupOnly": false,
+      "warehouseFulfilled": false,
+      "availableForPickup": false,
+      "purchasable": true,
+      "hidePriceValue": false,
+      "isBaseProduct": false,
+      "maxOrderQuantity": 500,
+      "images": [
+        {
+          "format": "thumbnail",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h61/h56/491324462956574.jpg"
+        },
+        {
+          "format": "product",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h4b/hf4/491324461449246.jpg"
+        },
+        {
+          "format": "results",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h9e/hcc/491324461907998.jpg"
+        },
+        {
+          "format": "carousel",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h9e/hcc/491324461907998.jpg"
+        },
+        {
+          "format": "thumbnail-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h86/h02/491324464136222.webp"
+        },
+        {
+          "format": "product-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/hea/h6f/491324464791582.webp"
+        },
+        {
+          "format": "results-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h87/h54/491324465315870.webp"
+        },
+        {
+          "format": "carousel-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h87/h54/491324465315870.webp"
+        }
+      ],
+      "price": {
+        "value": 2999.0,
+        "currencyIso": "TWD"
+      },
+      "basePrice": {
+        "value": 2999.0,
+        "currencyIso": "TWD"
+      },
+      "couponDiscount": {},
+      "stock": {
+        "stockLevelStatus": "inStock"
+      }
+    },
+    {
+      "code": "164155",
+      "name": "伊萊克斯 Explore 7 主廚系列 玻璃智能溫控電茶壺 1.7公升 E7GK1-73BP",
+      "englishName": "Electrolux Explore 7 Glass Kettle 1.7 L E7GK1-73BP",
+      "url": "/Televisions-Appliances/Kitchen-Appliances/Water-Dispensers-Water-Purification/Electrolux-Explore-7-Glass-Kettle-17-L-E7GK1-73BP/p/164155",
+      "averageRating": 0.0,
+      "warehousePickupOnly": false,
+      "warehouseFulfilled": false,
+      "availableForPickup": false,
+      "purchasable": true,
+      "hidePriceValue": false,
+      "isBaseProduct": false,
+      "maxOrderQuantity": 500,
+      "images": [
+        {
+          "format": "thumbnail",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h18/h80/520192109838366.jpg"
+        },
+        {
+          "format": "product",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h20/h54/520192108265502.jpg"
+        },
+        {
+          "format": "results",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h0f/h47/520192108789790.jpg"
+        },
+        {
+          "format": "carousel",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h0f/h47/520192108789790.jpg"
+        },
+        {
+          "format": "thumbnail-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/ha6/h1d/520192110952478.webp"
+        },
+        {
+          "format": "product-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h42/h2f/520192111411230.webp"
+        },
+        {
+          "format": "results-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h50/h94/520192111869982.webp"
+        },
+        {
+          "format": "carousel-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h50/h94/520192111869982.webp"
+        }
+      ],
+      "price": {
+        "value": 1559.0,
+        "currencyIso": "TWD"
+      },
+      "basePrice": {
+        "value": 1559.0,
+        "currencyIso": "TWD"
+      },
+      "couponDiscount": {},
+      "stock": {
+        "stockLevelStatus": "outOfStock"
+      }
+    },
+    {
+      "code": "229227",
+      "name": "萬歲牌 總匯點心包 42公克 X 20包",
+      "englishName": "Viva Dry Roasted Trail Mix 42 g X 20-Count",
+      "url": "/Food-Dining/Snacks/Nuts-Jerky/Viva-Dry-Roasted-Trail-Mix-42-g-X-20-Count/p/229227",
+      "discountStartDate": "2026-11-29T16:00:00.000Z",
+      "discountEndDate": "2026-12-20T15:59:59.999Z",
+      "averageRating": 4.9,
+      "numberOfReviews": 69,
+      "unitType": "包",
+      "warehousePickupOnly": false,
+      "warehouseFulfilled": false,
+      "availableForPickup": false,
+      "purchasable": true,
+      "hidePriceValue": false,
+      "isBaseProduct": false,
+      "maxOrderQuantity": 500,
+      "images": [
+        {
+          "format": "thumbnail",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h6c/hdd/466558899683358.jpg"
+        },
+        {
+          "format": "product",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h33/h30/466558897553438.jpg"
+        },
+        {
+          "format": "results",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h43/h9b/466558898143262.jpg"
+        },
+        {
+          "format": "carousel",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h43/h9b/466558898143262.jpg"
+        },
+        {
+          "format": "thumbnail-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h4d/hac/466558902272030.webp"
+        },
+        {
+          "format": "product-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/ha2/hb6/466558903451678.webp"
+        },
+        {
+          "format": "results-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h6e/h37/466558904205342.webp"
+        },
+        {
+          "format": "carousel-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h6e/h37/466558904205342.webp"
+        }
+      ],
+      "price": {
+        "value": 469.0,
+        "currencyIso": "TWD"
+      },
+      "basePrice": {
+        "value": 579.0,
+        "currencyIso": "TWD"
+      },
+      "discountPrice": {
+        "value": 110.0
+      },
+      "pricePerUnit": {
+        "value": 23.45
+      },
+      "couponDiscount": {
+        "discountValue": 110.0,
+        "discountStartDate": "2026-11-29T16:00:00.000Z",
+        "discountEndDate": "2026-12-20T15:59:59.999Z"
+      },
+      "stock": {
+        "stockLevelStatus": "inStock"
+      }
+    },
+    {
+      "code": "994805",
+      "name": "威德 納豆紅麴 120粒",
+      "englishName": "WEIDER Natto Red Yeast Rice 120-Capsule",
+      "url": "/c/WEIDER-Natto-Red-Yeast-Rice-120-Capsule/p/994805",
+      "discountStartDate": "2026-11-29T16:00:00.000Z",
+      "discountEndDate": "2026-12-20T15:59:59.999Z",
+      "averageRating": 4.8,
+      "numberOfReviews": 564,
+      "unitType": "粒",
+      "warehousePickupOnly": false,
+      "warehouseFulfilled": false,
+      "availableForPickup": false,
+      "purchasable": true,
+      "hidePriceValue": false,
+      "isBaseProduct": false,
+      "maxOrderQuantity": 3,
+      "images": [
+        {
+          "format": "thumbnail",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/hcd/hf1/506669079625758.jpg"
+        },
+        {
+          "format": "product",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/hb2/h0d/506669078052894.jpg"
+        },
+        {
+          "format": "results",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/he8/h04/506669078773790.jpg"
+        },
+        {
+          "format": "carousel",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/he8/h04/506669078773790.jpg"
+        },
+        {
+          "format": "thumbnail-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h4f/hc0/506669080870942.webp"
+        },
+        {
+          "format": "product-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h4e/hb4/506669081526302.webp"
+        },
+        {
+          "format": "results-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h18/hb1/506669081985054.webp"
+        },
+        {
+          "format": "carousel-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h18/hb1/506669081985054.webp"
+        }
+      ],
+      "price": {
+        "value": 869.0,
+        "currencyIso": "TWD"
+      },
+      "basePrice": {
+        "value": 1079.0,
+        "currencyIso": "TWD"
+      },
+      "discountPrice": {
+        "value": 210.0
+      },
+      "pricePerUnit": {
+        "value": 7.25
+      },
+      "couponDiscount": {
+        "discountValue": 210.0,
+        "discountStartDate": "2026-11-29T16:00:00.000Z",
+        "discountEndDate": "2026-12-20T15:59:59.999Z"
+      },
+      "stock": {
+        "stockLevelStatus": "inStock"
+      }
+    },
+    {
+      "code": "161741",
+      "name": "TCL 55吋 P6L 4K Google TV 智慧連網液晶顯示器 不含視訊盒 55P6L",
+      "englishName": "TCL 55 inch P6L 4K Google TV Smart Monitor without Tuner Box 55P6L",
+      "url": "/Televisions-Appliances/TV-Home-Entertainment/Televisions-TV-Accessories/50-59-TVs/TCL-55-inch-P6L-4K-Google-TV-Smart-Monitor-without-Tuner-Box-55P6L/p/161741",
+      "discountStartDate": "2026-12-06T16:00:00.000Z",
+      "discountEndDate": "2026-12-20T15:59:59.999Z",
+      "averageRating": 4.2,
+      "numberOfReviews": 13,
+      "warehousePickupOnly": false,
+      "warehouseFulfilled": false,
+      "availableForPickup": false,
+      "purchasable": true,
+      "hidePriceValue": false,
+      "isBaseProduct": false,
+      "maxOrderQuantity": 500,
+      "images": [
+        {
+          "format": "thumbnail",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/hd2/h6d/490097950294046.jpg"
+        },
+        {
+          "format": "product",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/hb2/h4a/490097948852254.jpg"
+        },
+        {
+          "format": "results",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/he1/hfd/490097949311006.jpg"
+        },
+        {
+          "format": "carousel",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/he1/hfd/490097949311006.jpg"
+        },
+        {
+          "format": "thumbnail-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h8a/hab/490097951277086.webp"
+        },
+        {
+          "format": "product-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/hec/hfa/490097951932446.webp"
+        },
+        {
+          "format": "results-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h0a/h03/490097952391198.webp"
+        },
+        {
+          "format": "carousel-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h0a/h03/490097952391198.webp"
+        }
+      ],
+      "price": {
+        "value": 10599.0,
+        "currencyIso": "TWD"
+      },
+      "basePrice": {
+        "value": 13299.0,
+        "currencyIso": "TWD"
+      },
+      "discountPrice": {
+        "value": 2700.0
+      },
+      "couponDiscount": {
+        "discountValue": 2700.0,
+        "discountStartDate": "2026-12-06T16:00:00.000Z",
+        "discountEndDate": "2026-12-20T15:59:59.999Z"
+      },
+      "stock": {
+        "stockLevelStatus": "inStock"
+      }
+    },
+    {
+      "code": "126402-B",
+      "name": "La Belle 雙人加大300織純棉刺繡被套床包 4件組 180公分 X 186公分",
+      "englishName": "La Belle 300 Thread-Count Cotton Embroidered Duvet 4-Piece Set 180 cm X 186 cm",
+      "url": "/Furniture-Kitchen/Bedding/Sheets-Pillowcases/La-Belle-300-Thread-Count-Cotton-Embroidered-Duvet-4-Piece-Set-180-cm-X-186-cm/p/126402-B",
+      "averageRating": 4.3,
+      "numberOfReviews": 77,
+      "warehousePickupOnly": false,
+      "warehouseFulfilled": false,
+      "availableForPickup": false,
+      "purchasable": false,
+      "hidePriceValue": false,
+      "isBaseProduct": true,
+      "maxOrderQuantity": 500,
+      "images": [
+        {
+          "format": "thumbnail",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h72/h9f/26784564903966.jpg"
+        },
+        {
+          "format": "product",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h1b/hd1/26784563298334.jpg"
+        },
+        {
+          "format": "results",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h08/h42/26784563757086.jpg"
+        },
+        {
+          "format": "carousel",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h08/h42/26784563757086.jpg"
+        },
+        {
+          "format": "thumbnail-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h6a/h88/70225026777118.webp"
+        },
+        {
+          "format": "product-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h9b/hce/70225027629086.webp"
+        },
+        {
+          "format": "results-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h5a/h24/70225027825694.webp"
+        },
+        {
+          "format": "carousel-webp",
+          "imageType": "PRIMARY",
+          "url": "/medias/sys_master/images/h5a/h24/70225027825694.webp"
+        }
+      ],
+      "price": {
+        "value": 2399.0,
+        "currencyIso": "TWD"
+      },
+      "basePrice": {
+        "value": 2999.0,
+        "currencyIso": "TWD"
+      },
+      "discountPrice": {
+        "value": 600.0
+      },
+      "couponDiscount": {
+        "discountValue": 600.0
+      },
+      "stock": {
+        "stockLevelStatus": "inStock"
+      }
+    }
+  ]
+}
