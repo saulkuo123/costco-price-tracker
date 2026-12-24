@@ -7,7 +7,9 @@ export async function launch(dir) {
     '--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run',
     '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking',
     '--hide-scrollbars', '--force-color-profile=srgb', '--disable-renderer-backgrounding',
-    '--disable-background-timer-throttling', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--disable-background-timer-throttling',
+    '--disable-gpu-rasterization', // text drawn by the GPU now and then lost part of a character, which flickers in the video
+    'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((ok, no) => {
     let s = ''; child.stderr.on('data', (d) => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); });
     child.on('exit', () => no(new Error('chrome exited: ' + s)));
