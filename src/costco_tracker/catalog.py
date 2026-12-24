@@ -881,6 +881,25 @@ class CatalogCrawler:
                             page_error = f"{err} (after {MAX_ATTEMPTS} attempts)"
                             break
 
+                        if pages_expected is None:
+                            pages_expected = new_total_pages
+                        elif new_total_pages > pages_expected:
+                            pages_expected = new_total_pages
+                        elif _total_pages_fell(pages_expected, new_total_pages):
+                            totals_decreased = True
+
+                        if total_results_min is None or new_total_results < total_results_min:
+                            total_results_min = new_total_results
+                        if total_results_max is None or new_total_results > total_results_max:
+                            total_results_max = new_total_results
+
+                        if total_results is None:
+                            total_results = new_total_results
+                        elif new_total_results > total_results:
+                            total_results = new_total_results
+                        elif _total_results_fell(total_results, new_total_results):
+                            totals_decreased = True
+
                         raw_products = parsed_json["products"]
                         required_products = max(
                             0, min(per_page, new_total_results - current_page * per_page)
@@ -927,27 +946,7 @@ class CatalogCrawler:
 
                     if payload is not None:
                         pagination = payload["pagination"]
-                        new_total_pages = pagination["totalPages"]
                         new_total_results = pagination["totalResults"]
-
-                        if pages_expected is None:
-                            pages_expected = new_total_pages
-                        elif new_total_pages > pages_expected:
-                            pages_expected = new_total_pages
-                        elif _total_pages_fell(pages_expected, new_total_pages):
-                            totals_decreased = True
-
-                        if total_results_min is None or new_total_results < total_results_min:
-                            total_results_min = new_total_results
-                        if total_results_max is None or new_total_results > total_results_max:
-                            total_results_max = new_total_results
-
-                        if total_results is None:
-                            total_results = new_total_results
-                        elif new_total_results > total_results:
-                            total_results = new_total_results
-                        elif _total_results_fell(total_results, new_total_results):
-                            totals_decreased = True
 
                         raw_products = payload["products"]
                         if is_short_page:

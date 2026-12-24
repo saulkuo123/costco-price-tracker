@@ -239,7 +239,7 @@ class _Batch:
 
 @dataclass
 class _ExistingDB:
-    run_ids: set[str] = field(default_factory=set)
+    runs: dict[str, sqlite3.Row] = field(default_factory=dict)
     approvals: list[_Approval] = field(default_factory=list)
     legacy_approval_cache: bool = False
 
@@ -736,16 +736,31 @@ def _apply_approval(conn: sqlite3.Connection, approval: _Approval) -> int:
 
 
 def _update_absence_warnings(conn: sqlite3.Connection, result: IngestResult) -> None:
-    for row in conn.execute(
-        """SELECT run_id FROM runs WHERE absence_reason = 'below_previous_size'
-           AND (absence_usable = 1 OR EXISTS (
+    # Restore a warning on unchanged retries, without counting past batches again.
+    pending = list(conn.execute(
+        """SELECT run_id, unique_products, previous_absence_unique_products FROM runs
+           WHERE absence_reason = 'below_previous_size' AND absence_usable = 0
+             AND run_no > COALESCE((SELECT MAX(run_no) FROM runs WHERE absence_baseline = 1), 0)
+             AND NOT EXISTS (
                SELECT 1 FROM runs b JOIN mass_absence_approvals a ON a.run_no = b.run_no
                WHERE a.kind = 'baseline' AND b.run_no < runs.run_no
                  AND a.applied_after_run >= runs.run_no
                  AND runs.unique_products * 100 >= b.unique_products * 97
-           ))"""
-    ):
-        result.absence_warnings.pop(row["run_id"], None)
+             )
+           ORDER BY run_no"""
+    ))
+    pending_ids = {row["run_id"] for row in pending}
+    for row in conn.execute("SELECT run_id FROM runs WHERE absence_reason = ?", (_BELOW_PREVIOUS_SIZE,)):
+        if row["run_id"] not in pending_ids:
+            result.absence_warnings.pop(row["run_id"], None)
+    if pending and pending_ids.isdisjoint(result.absence_warnings):
+        row = pending[-1]
+        run_id = row["run_id"]
+        result.absence_warnings[run_id] = (
+            f"{run_id} 延後缺席判定：{_ABSENCE_REASONS[_BELOW_PREVIOUS_SIZE]}"
+            f"（商品 {row['unique_products']}，前一完整批次 {row['previous_absence_unique_products']}）"
+            f"。建議從本次縮減最早批次開始：db-ingest --accept-mass-absence {pending[0]['run_id']}。"
+        )
     for hold in _pending_holds(conn):
         run_id, remaining = hold["run_id"], hold["remaining"]
         result.absence_warnings[run_id] = (
@@ -1210,7 +1225,7 @@ def _read_existing_runs(conn: sqlite3.Connection) -> _ExistingDB:
         columns = conn.execute("PRAGMA table_info(runs)")
         if not any(column["name"] == "run_id" for column in columns):
             return _ExistingDB()
-        existing = _ExistingDB({row["run_id"] for row in conn.execute("SELECT run_id FROM runs")})
+        existing = _ExistingDB({row["run_id"]: row for row in conn.execute("SELECT * FROM runs")})
         existing.legacy_approval_cache = conn.execute("PRAGMA user_version").fetchone()[0] == 3
         if conn.execute(
             "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mass_absence_approvals'"
@@ -1326,13 +1341,30 @@ def rebuild_database(
 
         existing = _existing_runs(db, result, force=force)
         run_ids = {run.run_id for run in runs}
-        missing = sorted(existing.run_ids - run_ids)
+        missing = sorted(existing.runs.keys() - run_ids)
         if missing:
             details = f"原資料庫有 {len(missing)} 批不在本次快照：{'、'.join(missing[:_SAMPLE_LIMIT])}"
             if not force:
                 result.refused.append(f"{details}。若確定移除，請加上 --force。")
                 raise RebuildBlocked(result)
             result.warnings.append(f"{details}，已依 --force 同意移除。")
+        for run in runs:
+            previous = existing.runs.get(run.run_id)
+            if previous is None:
+                continue
+            differences = [
+                f"{key}: {previous[key]!r} → {value!r}"
+                for key, value in asdict(run).items()
+                if key in previous.keys() and previous[key] != value
+            ]
+            if differences:
+                details = f"{run.run_id} 快照與原資料庫不符：{', '.join(differences)}"
+                if force:
+                    result.warnings.append(f"{details}，已依 --force 同意替換。")
+                else:
+                    result.refused.append(f"{details}。若確定替換，請加上 --force。")
+        if result.refused:
+            raise RebuildBlocked(result)
         # Version 3 stored approvals only in SQLite. Carry them into the
         # ledger once when rebuilding that version into version 4.
         migrate_approvals = (

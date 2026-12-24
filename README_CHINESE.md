@@ -45,6 +45,8 @@ uv run costco-tracker db-events --db data/prices.db --days 7
 uv run costco-tracker db-events --db data/prices.db --days 7 --type restocked
 ```
 
+`db-rebuild` 會先比對快照和原資料庫。已入庫的批次在快照裡不見了，或批次資訊（例如商品數、完成時間）對不上時，會列出差異並以結束代碼 `2` 停止，原資料庫不變。確認快照才是正確的，再加上 `--force`。
+
 若核准檔有缺漏，但原資料庫仍保有紀錄，可在重建時一併還原。
 
 ```sh
