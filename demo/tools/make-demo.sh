@@ -14,6 +14,7 @@ if [ ! -f "$site/p/$hero.html" ]; then
 fi
 mkdir -p "$work/site/p" /tmp/costco-demo/photos
 ln -s /tmp/costco-demo/photos "$work/photos" # 商品照片只下載一次
+ln -s "$work/frames" "$work/site/frames"     # 讓 preview.mjs 讀得到逐格圖片
 cp -R "$site/index.html" "$site/assets" "$site/data" "$work/site/"
 cp "$site/p/$hero.html" "$work/site/p/"
 cp "$tools/stage.html" "$tools/stage.css" "$tools/stage.js" "$work/site/"
@@ -31,9 +32,11 @@ fi
 
 node "$tools/render.mjs" "$work" video 6
 python3 -I "$tools/sound.py" "$work/sounds.json" "$work/sound.wav"
+node "$tools/preview.mjs" "$work" "$work/preview.webp" & preview=$!
 "$work/encode" "$work/frames" 30 "$work/demo.mp4" 0.60 "$work/sound.wav"
 "$work/check" "$work/demo.mp4" "$work/frames" # 有錯格就停在這裡，不會蓋掉舊影片
+wait "$preview"
 
 cp "$work/demo.mp4" "$demo/costco-price-demo.mp4"
-sips -Z 960 -s format jpeg -s formatOptions 80 "$work/frames/01120.jpg" --out "$demo/poster.jpg" >/dev/null
+cp "$work/preview.webp" "$demo/preview.webp"
 echo "完成：${demo}/costco-price-demo.mp4（逐格圖片在 ${work}）"

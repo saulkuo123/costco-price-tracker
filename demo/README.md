@@ -1,8 +1,8 @@
 # 示範影片
 
-[![好市多買物筆記示範影片](poster.jpg)](costco-price-demo.mp4)
+<img src="preview.webp" width="360" alt="好市多買物筆記示範影片的動態預覽">
 
-[觀看影片](costco-price-demo.mp4)：43 秒、直式 1080×1920，有音效，沒有旁白。
+上面是沒有聲音的動態預覽。完整影片：[下載 costco-price-demo.mp4](costco-price-demo.mp4?raw=true)，43 秒、直式 1080×1920，有音效，沒有旁白。GitHub 不會直接播放 mp4，要下載後觀看。
 
 | 時間 | 內容 |
 |---|---|
@@ -30,7 +30,7 @@
 bash demo/tools/make-demo.sh
 ```
 
-網站不在 `site/` 時，把資料夾路徑接在指令後面。大約一到兩分鐘完成，會更新影片和封面 `poster.jpg`。
+網站不在 `site/` 時，把資料夾路徑接在指令後面。大約一到兩分鐘完成，會更新影片和動態預覽 `preview.webp`。
 
 - 改字幕、節奏、主角商品：`tools/stage.js`。換商品時，`tools/make-demo.sh` 的品號也要改。
 - 改顏色和版面：`tools/stage.css`。
