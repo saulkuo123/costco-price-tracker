@@ -42,6 +42,19 @@ def test_unit_price_keeps_the_source_value_without_a_reliable_quantity(name, sou
     assert (found.value, found.own, found.odd) == (source, False, False)
 
 
+@pytest.mark.parametrize(("name", "price", "source", "unit"), [
+    ("洗髮精 1000毫升+200毫升", 360, 0.36, "毫升"),        # 其中一段碰巧吻合，但總量是 1200
+    ("某牌衛生紙 100抽 X 72入", 1100, 0.15, "張"),         # 0.1528 無條件進位是 0.16，不是 0.15
+    ("組合 100張 大包 50張", 100, 1.0, "張"),              # 兩個數量不一樣，不知道該用哪個
+    ("冷凍蝦仁 2磅 / 908公克 X 8包", 3000, 187.5, "磅"),    # X 8包沒有接在「2磅」後面，總量不完整
+    ("即食飯 8包 X 500公克", 800, 0.2, "公克"),            # 包數寫在前面
+    ("洗髮乳 400毫升 2入", 1089, 136.13, "100毫升"),       # 入數沒有寫 X
+])
+def test_unit_price_does_not_judge_when_the_total_is_unclear(name, price, source, unit):
+    found = site._unit_price(name, price, source, unit)
+    assert (found.value, found.own, found.odd) == (source, False, False)
+
+
 def test_unit_price_flags_a_source_value_that_contradicts_the_name():
     # 來源寫每公克 $4，但品名是 500公克 X 2包，實際約 $0.8
     found = site._unit_price("有機貝比生菜 500公克 X 2包入", 799, 4.0, "公克")

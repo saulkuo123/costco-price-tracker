@@ -474,8 +474,12 @@
       return line;
     }
     const amount = unit.value < 1 && !unit.slack ? unit.value.toFixed(3) : number.format(unit.value);
-    const source = unit.odd ? '好市多標示，和品名的數量對不上，不列入比較' : unit.slack ? '好市多標示' : '本站計算';
-    line.append('單價 $' + amount + '／' + unit.per + '（' + source + '）');
+    // slack 不是一分錢，代表已經從每公克、每公斤換算過
+    const notes = [!unit.slack ? '本站計算' : unit.slack === .01 ? '好市多標示' : '由好市多標示換算'];
+    if (unit.odd) notes.push('和品名的數量對不上');
+    if (product.status === '已下架') notes.push('已下架');
+    if (notes.length > 1) notes.push('不列入比較');
+    line.append('單價 $' + amount + '／' + unit.per + '（' + notes.join('，') + '）');
     if (best) line.append(' ', el('strong', 'unit-best', '單價最低'));
     return line;
   }
@@ -503,11 +507,12 @@
     const source = main.querySelector('.compare-source');
     const saved = savedCompare();
     const stored = saved.read();
-    const requested = usable((params.get('ids') || '').split(',', 4));
+    const codesInUrl = (params.get('ids') || '').split(',');
+    const requested = usable(codesInUrl.slice(0, 4));
     // own：畫面上是使用者自己的清單，改動會存起來。別人分享的網址只照網址顯示，不碰存好的清單。
     // 自己的清單也會寫進網址方便分享，所以用 history.state 記住它是自己的
     let own = Boolean(stored) && (!params.get('ids') || Boolean(window.history.state?.own)
-      || requested.filter(Boolean).join() === stored.join());
+      || codesInUrl.filter(Boolean).join() === stored.join());
     const slots = own ? usable(stored) : requested;
     let unmount = () => {};
     let version = 0;
