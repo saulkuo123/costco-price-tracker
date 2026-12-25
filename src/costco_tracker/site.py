@@ -272,7 +272,8 @@ def _layout(page: str, title: str, body: str, data_date: str | None, images: str
     home_current = ' aria-current="page"' if page == "home" else ""
     browse_current = ' aria-current="page"' if page == "browse" else ""
     compare_current = ' aria-current="page"' if page == "compare" else ""
-    chart = f'<script src="{root}assets/chart.js{version}" defer></script>' if page != "home" else ""
+    names = [*(["chart.js"] if page != "home" else []), *(["search.js"] if page != "product" else []), "site.js"]
+    scripts = "\n  ".join(f'<script src="{root}assets/{name}{version}" defer></script>' for name in names)
     return f'''<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -283,8 +284,7 @@ def _layout(page: str, title: str, body: str, data_date: str | None, images: str
   <title>{_text(title)}｜{SITE_NAME}</title>
   <link rel="stylesheet" href="{root}assets/base.css{version}">
   <link rel="stylesheet" href="{root}assets/style.css{version}">
-  {chart}
-  <script src="{root}assets/site.js{version}" defer></script>
+  {scripts}
 </head>
 <body class="a" data-page="{page}">
   <a class="skip" href="#main">跳到主要內容</a>

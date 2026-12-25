@@ -54,25 +54,14 @@
     return histories.get(code);
   }
 
-  function normalize(text) {
-    return text.normalize('NFKC').toLowerCase();
-  }
-
   function products() {
     catalog ??= json('data/products.json').then((rows) => {
-      return rows.filter((row) => codePattern.test(row.code)).map((product) => ({
-        ...product, search: normalize([product.code, product.name, product.english || ''].join(' ')),
-      }));
+      return rows.filter((row) => codePattern.test(row.code)).map(window.ProductSearch.prepare);
     }).catch((error) => {
       catalog = null;
       throw error;
     });
     return catalog;
-  }
-
-  function find(rows, query) {
-    const words = normalize(query).split(/\s+/u);
-    return rows.filter((product) => words.every((word) => product.search.includes(word)));
   }
 
   function appendName(node, name) {
@@ -230,7 +219,7 @@
       try {
         const rows = await products();
         if (request !== version) return;
-        const matches = find(rows, query);
+        const matches = window.ProductSearch.find(rows, query);
         results.replaceChildren(heading, el('p', 'search-query', '「' + query + '」找到 ' + number.format(matches.length) + ' 項商品'));
         if (matches.length) pages(results, matches, searchCard);
         else results.append(message('找不到符合的商品', '請試試品牌、品號，或縮短關鍵字。', '重新搜尋', () => {
@@ -487,7 +476,7 @@
       const query = input.value.trim();
       matches.replaceChildren();
       if (!query) return;
-      const data = find(rows, query).filter((product) => product.comparable);
+      const data = window.ProductSearch.find(rows, query).filter((product) => product.comparable);
       if (!data.length) {
         matches.append(el('p', '', '找不到有公開價格的商品。'));
         return;
