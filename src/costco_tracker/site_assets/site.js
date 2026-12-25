@@ -192,11 +192,11 @@
     return box;
   }
 
-  function setParam(key, value) {
+  function setParam(key, value, state = null) {
     const url = new URL(location.href);
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
-    window.history.replaceState(null, '', url);
+    window.history.replaceState(state, '', url);
   }
 
   function home() {
@@ -403,6 +403,85 @@
     } catch {
       chartMessage(figure, '價格歷史', '無法載入價格紀錄，請重新整理頁面。');
     }
+    const link = main.querySelector('.compare-add');
+    if (link) compareButton(link);
+  }
+
+  const savedCompare = () => window.CompareTools.savedList(() => window.localStorage);
+
+  // 其他分頁改了清單，或按上一頁回到這裡時，畫面要跟著更新
+  function onListChange(update) {
+    // 只理會清單本身：讀取時的試寫也會發出事件，全部回應的話兩個分頁會互相觸發停不下來
+    window.addEventListener('storage', (event) => {
+      if (event.key === window.CompareTools.key || event.key === null) update();
+    });
+    window.addEventListener('pageshow', (event) => { if (event.persisted) update(); });
+  }
+
+  // 沒有 JavaScript 或瀏覽器不給存時，保留原本連到比較頁的連結
+  function compareButton(link) {
+    const { limit } = window.CompareTools;
+    const { code } = link.dataset;
+    const saved = savedCompare();
+    const status = el('p', 'compare-status');
+    status.id = 'compare-status';
+    status.setAttribute('role', 'status');
+    link.parentElement.append(status);
+    const button = el('button', 'secondary compare-toggle');
+    button.type = 'button';
+    button.setAttribute('aria-describedby', status.id);
+    const view = el('a', 'secondary', '看比較清單');
+    view.href = root + 'compare.html';
+
+    function cannotSave() {
+      const focused = document.activeElement === button;
+      button.replaceWith(link);
+      view.remove();
+      status.textContent = '瀏覽器不讓網站存資料，清單無法累積。請到比較頁，用搜尋加入其他商品。';
+      if (focused) link.focus();
+    }
+
+    function render(message = '') {
+      const codes = saved.read();
+      if (!codes) return cannotSave();
+      const added = codes.includes(code);
+      const full = !added && codes.length >= limit;
+      button.textContent = (added ? '移除比較' : full ? '比較清單已滿' : '加入比較') + '（' + codes.length + '／' + limit + '）';
+      button.setAttribute('aria-disabled', String(full));
+      view.hidden = !codes.length;
+      status.textContent = full ? '最多比較 ' + limit + ' 項。先到比較清單移除一項，就能加入這項商品。' : message;
+      if (link.isConnected) link.replaceWith(button, view);
+    }
+
+    button.addEventListener('click', () => {
+      const codes = saved.read();
+      if (!codes) return cannotSave();
+      const added = codes.includes(code);
+      if (!added && codes.length >= limit) return render();
+      const next = added ? codes.filter((other) => other !== code) : [...codes, code];
+      if (!saved.write(next)) return cannotSave();
+      render(added ? '已從比較清單移除。' : '已加入比較清單。');
+    });
+    onListChange(() => render());
+    render();
+  }
+
+  function unitLine(product, best) {
+    const line = el('span', 'unit-line');
+    const { unit } = product;
+    if (!unit) {
+      line.append('單價：好市多沒有提供');
+      return line;
+    }
+    const amount = unit.value < 10 && (!unit.slack || unit.slack < .01) ? unit.value.toFixed(3) : number.format(unit.value);
+    // slack 不是一分錢，代表已經從每公克、每公斤換算過
+    const notes = [!unit.slack ? '本站計算' : unit.slack === .01 ? '好市多標示' : '由好市多標示換算'];
+    if (unit.odd) notes.push('和品名的數量對不上');
+    if (product.status === '已下架') notes.push('已下架');
+    if (notes.length > 1) notes.push('不列入比較');
+    line.append('單價 $' + amount + '／' + unit.per + '（' + notes.join('，') + '）');
+    if (best) line.append(' ', el('strong', 'unit-best', '單價最低'));
+    return line;
   }
 
   async function compare() {
@@ -422,19 +501,93 @@
       return;
     }
     const byCode = new Map(rows.map((p) => [p.code, p]));
-    const requested = (params.get('ids') || '').split(',', 4);
-    const slots = Array.from({ length: 4 }, (_, i) => {
-      const code = requested[i];
-      return byCode.get(code)?.comparable && requested.indexOf(code) === i ? code : '';
-    });
+    const usable = (codes) => Array.from({ length: 4 }, (_, i) => (
+      byCode.get(codes[i])?.comparable && codes.indexOf(codes[i]) === i ? codes[i] : ''
+    ));
+    // 畫面為了保留線條顏色，順序可能和存的不同，所以只看有哪些品號
+    const sameCodes = (a, b) => a.length === b.length && a.every((code) => b.includes(code));
+    const source = main.querySelector('.compare-source');
+    const saved = savedCompare();
+    const stored = saved.read();
+    const codesInUrl = (params.get('ids') || '').split(',');
+    const requested = usable(codesInUrl.slice(0, 4));
+    // own：畫面上是使用者自己的清單，改動會存起來。別人分享的網址只照網址顯示，不碰存好的清單。
+    // 自己的清單也會寫進網址方便分享，所以用 history.state 記住它是自己的
+    let own = Boolean(stored) && (!params.get('ids') || Boolean(window.history.state?.own)
+      || sameCodes(codesInUrl.filter(Boolean), stored));
+    const slots = own ? usable(stored) : requested;
     let unmount = () => {};
     let version = 0;
 
-    async function showSelection(remember) {
+    function remember() {
+      const codes = slots.filter(Boolean);
+      if (own && !saved.write(codes)) own = false;
+      setParam('ids', codes.length ? slots.join(',') : '', own ? { own: true } : null);
+      showSource();
+    }
+
+    function showSource() {
+      const mine = saved.read();
+      source.replaceChildren();
+      if (!mine) {
+        source.append(el('p', '', '瀏覽器不讓網站存資料，這份清單只留在網址裡，離開前可以把網址存起來。'));
+        return;
+      }
+      if (own) {
+        source.append(el('p', '', '清單只存在這個瀏覽器，不會上傳。複製網址就能分享。'));
+        return;
+      }
+      source.append(el('p', '', '這是網址帶來的清單，在這裡增減不會動到你自己的清單。'));
+      const actions = el('div', 'compare-source-actions');
+      const choose = (label, action) => {
+        const button = el('button', 'secondary', label);
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          const current = saved.read();
+          if (!current) {
+            showSource();
+            return;
+          }
+          action(current);
+          own = true;
+          showSelection(true);
+          showMatches();
+          source.focus();
+        });
+        actions.append(button);
+      };
+      const mineCount = usable(mine).filter(Boolean).length;
+      if (mineCount) choose('看我的清單（' + mineCount + ' 項）', (current) => slots.splice(0, 4, ...usable(current)));
+      if (slots.some(Boolean)) choose(mineCount ? '用這份取代我的清單' : '存成我的清單', () => {});
+      source.append(actions);
+    }
+
+    onListChange(() => {
+      const mine = own && saved.read();
+      if (!mine) {
+        const focused = source.contains(document.activeElement);
+        showSource();
+        if (focused) source.focus();
+        return;
+      }
+      if (sameCodes(usable(mine).filter(Boolean), slots.filter(Boolean))) return;
+      // 還在清單裡的商品留在原位，線條顏色才不會變
+      slots.forEach((code, i) => { if (!mine.includes(code)) slots[i] = ''; });
+      for (const code of usable(mine)) if (code && !slots.includes(code)) slots[slots.indexOf('')] = code;
+      showSelection(false);
+      setParam('ids', slots.some(Boolean) ? slots.join(',') : '', { own: true });
+      showMatches();
+    });
+
+    async function showSelection(changed) {
       const request = ++version;
+      if (changed) remember();
       const active = slots.flatMap((code, slot) => code ? [{ ...byCode.get(code), slot }] : []);
       count.textContent = active.length + '／4';
       selected.replaceChildren();
+      const units = window.CompareTools.unitSummary(active);
+      main.querySelector('.unit-summary').textContent = units.message;
+      main.querySelector('.unit-help').hidden = !active.some((product) => product.unit);
       if (active.length) {
         const list = el('ol');
         for (const product of active) {
@@ -443,6 +596,9 @@
           key.append(legendKey('series-' + product.slot, product.slot), el('span', '', product.slot + 1));
           const link = productLink(product, '', '');
           appendName(link, product.name);
+          const copy = el('div', 'compare-copy');
+          copy.append(link, el('span', 'compare-price', money(product.price) + (product.status ? '・' + product.status : '')),
+            unitLine(product, units.best.includes(product.code)));
           const remove = el('button', 'remove', '移除');
           remove.type = 'button';
           remove.setAttribute('aria-label', '移除 ' + product.name);
@@ -452,14 +608,13 @@
             showMatches();
             input.focus();
           });
-          row.append(key, link, remove);
+          row.append(key, copy, remove);
           list.append(row);
         }
         selected.append(list);
       } else {
         selected.append(el('p', 'compare-empty', '還沒有加入商品'));
       }
-      if (remember) setParam('ids', active.length ? slots.join(',') : '');
       unmount();
       if (active.length) chartMessage(figure, '價格走勢比較', '載入價格紀錄中');
       try {
@@ -509,7 +664,9 @@
       event.preventDefault();
       showMatches();
     });
-    showSelection(false);
+    // 自己的清單順便寫進網址，並清掉已經不能比較的品號；別人分享的先不動任何東西
+    if (!own) showSource();
+    showSelection(own);
   }
 
   if (page === 'home') home();

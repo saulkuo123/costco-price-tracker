@@ -14,6 +14,7 @@ import stat
 import sys
 import tempfile
 import time as clock
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -87,6 +88,16 @@ _FALLBACK = '''<div class="image-fallback" role="img" aria-label="暫無商品�
   </svg><span>暫無照片</span></div>'''
 _STOCK = {"inStock": "有貨", "outOfStock": "缺貨", "lowStock": "庫存偏低"}
 
+# 單位 → (可以互相比較的共同單位, 一個共同單位等於幾個這種單位)
+_UNIT_BASE = {
+    "公克": ("100公克", 100), "100公克": ("100公克", 1), "公斤": ("100公克", 0.1),
+    "毫升": ("100毫升", 100), "100毫升": ("100毫升", 1), "公升": ("100毫升", 0.1),
+}
+# 品名用詞 → 換算成共同單位的倍數
+_NAME_WEIGHTS = {"公斤": 10, "公克": 0.01, "克": 0.01}
+_NAME_VOLUMES = {"公升": 10, "毫升": 0.01}
+_SHEETS = {"張": 1, "抽": 1, "片": 1}
+
 Row = dict[str, Any]
 
 
@@ -122,6 +133,14 @@ class SiteProduct:
     @property
     def stock(self) -> str | None:
         return self.current.get("stock_status")
+
+
+@dataclass(frozen=True)
+class UnitPrice:
+    value: float
+    unit: str
+    own: bool = False  # 本站用售價除以品名數量算出來的
+    odd: bool = False  # 好市多的標示和品名數量對不上
 
 
 @dataclass(frozen=True)
@@ -272,7 +291,10 @@ def _layout(page: str, title: str, body: str, data_date: str | None, images: str
     home_current = ' aria-current="page"' if page == "home" else ""
     browse_current = ' aria-current="page"' if page == "browse" else ""
     compare_current = ' aria-current="page"' if page == "compare" else ""
-    names = [*(["chart.js"] if page != "home" else []), *(["search.js"] if page != "product" else []), "site.js"]
+    names = [
+        *(["chart.js"] if page != "home" else []), *(["search.js"] if page != "product" else []),
+        *(["compare.js"] if page in {"product", "compare"} else []), "site.js",
+    ]
     scripts = "\n  ".join(f'<script src="{root}assets/{name}{version}" defer></script>' for name in names)
     return f'''<!doctype html>
 <html lang="zh-Hant-TW">
@@ -474,14 +496,77 @@ def _verdict(product: SiteProduct, comparison: str) -> tuple[str, str]:
     return "可以再觀察", "目前未見促銷。"
 
 
+_PACKS = "入|包|捲|卷|盒|箱|瓶|罐|袋|串|組|條"
+
+
+def _name_quantities(name: str, unit: str) -> tuple[list[float], bool]:
+    """品名裡寫明的總數量（以 unit 計），例如「120抽 X 64入」是 7680 張；以及品名的數字是不是都算進去了。"""
+    base, per_base = _UNIT_BASE.get(unit, (unit, 1))
+    words = {"100公克": _NAME_WEIGHTS, "100毫升": _NAME_VOLUMES}.get(base) or (_SHEETS if unit in _SHEETS else {unit: 1})
+    # 前面緊接數字或 + - ~ / 的不是單純的數量（6+2片、2-3片）
+    pattern = re.compile(
+        rf"(?<![\d.,+~/-])(\d[\d,]*(?:\.\d+)?)\s*({'|'.join(map(re.escape, words))})"
+        rf"((?:\s*[Xx×*]\s*\d+\s*(?:{_PACKS}))*)")
+    text = unicodedata.normalize("NFKC", name)
+    totals = []
+    for match in pattern.finditer(text):
+        total = float(match[1].replace(",", "")) * words[match[2]] * per_base
+        for count in re.findall(r"\d+", match[3]):
+            total *= int(count)
+        if total > 0:
+            totals.append(total)
+    return totals, not re.search(r"\d", pattern.sub(" ", text))
+
+
+def _unit_price(name: str, price: float | None, source: float | None, unit: str | None) -> UnitPrice | None:
+    """好市多把單價無條件進位到分，便宜的單位會差到一成（$0.143 標成 $0.15）。
+
+    品名數量算出來的單價和標示吻合時，才用自己算的；其他情況照好市多的標示，不猜數量。
+    """
+    if price is None or source is None or not unit:
+        return None
+    totals, complete = _name_quantities(name, unit)
+    # 品名有 + 或 ± 的是組合包或約略重量，寫了幾個不同數量的不知道該用哪個，都照標示
+    if not totals or re.search(r"[+＋±]", name) or max(totals) - min(totals) > 1e-6 * max(totals):
+        return UnitPrice(source, unit)
+    value = price / totals[0]
+    # 標示低於 $0.03 時，差一倍的數量也可能碰巧吻合，不能當證明
+    if source >= 0.03 and source - 0.01 + 1e-9 < value <= source + 1e-9:
+        return UnitPrice(value, unit, own=True)
+    # 品名還有別的數字時，差距可能是我們沒讀懂，不能說標示有問題
+    return UnitPrice(source, unit, odd=complete and len(totals) == 1 and abs(value - source) > max(0.01, source * 0.05))
+
+
+def _site_unit_price(product: SiteProduct) -> UnitPrice | None:
+    return _unit_price(product.name, product.price, product.current.get("price_per_unit"), product.unit)
+
+
+def _unit_row(unit: UnitPrice) -> Row:
+    """比價頁用的單價：重量和容量換成同一種單位；slack 是好市多進位可能多算的金額。"""
+    base, factor = _UNIT_BASE.get(unit.unit, (unit.unit, 1))
+    row: Row = {"per": base, "value": round(unit.value * factor, 5)}
+    if not unit.own:
+        row["slack"] = round(0.01 * factor, 5)
+    if unit.odd:
+        row["odd"] = True
+    return row
+
+
+def _unit_label(unit: UnitPrice | None) -> str:
+    if unit is None:
+        return "未公開"
+    amount = f"{unit.value:.3f}" if unit.own and unit.value < 10 else _num(unit.value)
+    note = "本站計算" if unit.own else "好市多標示，和品名的數量對不上" if unit.odd else "好市多標示"
+    return f'${amount}／{_text(unit.unit)}<span class="unit-note">（{note}）</span>'
+
+
 def _facts(product: SiteProduct) -> str:
     current = product.current
     rating, count = current.get("average_rating"), current.get("review_count")
     review = f"<strong>{_num(rating)} / 5</strong>" if rating is not None else "評分未公開"
     if count is not None:
         review += f" <span>（{count:,} 則評價）</span>"
-    unit_price = current.get("price_per_unit")
-    unit = f"{_money(unit_price)}／{_text(product.unit)}" if unit_price is not None and product.unit else "未公開"
+    unit = _unit_label(_site_unit_price(product))
     end = _date(product.end) if product.end else "未公開" if product.saving else "目前無優惠"
     pickup = "<div><dt>購買方式</dt><dd>僅限賣場取貨</dd></div>" if product.pickup_only else ""
     return f'''<dl class="facts">
@@ -523,7 +608,8 @@ def _product(product: SiteProduct, chart: Row, reference: date, previous: str | 
         '前往好市多商品頁 <span aria-hidden="true">↗</span></a>'
     ) if product.url else ""
     compare = (
-        f'<a class="secondary" href="../compare.html?ids={quote(product.code, safe="")}">比較價格</a>'
+        f'<a class="secondary compare-add" data-code="{_text(product.code)}"'
+        f' href="../compare.html?ids={quote(product.code, safe="")}">比較價格</a>'
         if any(point["price"] is not None for point in product.history) else ""
     )
     actions = f'<div class="product-actions">{link}{compare}</div>' if link or compare else ""
@@ -553,11 +639,14 @@ def _product(product: SiteProduct, chart: Row, reference: date, previous: str | 
 
 def _compare() -> str:
     return f'''{_crumbs("比較價格", "")}
-      <div class="compare-heading"><h1>把價格放在一起看</h1><p>最多比較 4 項商品的線上售價。</p></div>
+      <div class="compare-heading"><h1>把價格放在一起看</h1><p>最多比較 4 項商品的線上售價和單價。</p></div>
       <div class="compare-layout">
         <div class="compare-pick">
           <h2>比較商品 <span class="compare-count"></span></h2>
+          <div class="compare-source" tabindex="-1"></div>
           <div class="selected-products"></div>
+          <p class="unit-summary" role="status"></p>
+          <p class="unit-help" hidden>「本站計算」是售價除以品名寫的數量。好市多的標示會無條件進位到分，便宜的東西差得比較多。</p>
           <form class="compare-form" role="search" autocomplete="off">
             <label for="compare-search">加入商品</label>
             <div class="search-form"><input id="compare-search" name="q" type="search" placeholder="名稱或品號">
@@ -742,6 +831,7 @@ def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> Bui
             "end": product.end, "comparable": True if any(r[1] is not None for r in chart["rows"]) else None,
             "cat": product.category if browsable else None, "sub": product.subcategory if browsable else None,
             "base": product.current["base_price"] if product.saving else None,
+            "unit": _unit_row(unit) if (unit := _site_unit_price(product)) else None,
         }
         row.update((key, value) for key, value in optional.items() if value is not None)
         index.append(row)

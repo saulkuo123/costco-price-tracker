@@ -25,25 +25,32 @@ ROWS = [
 ]
 
 
-def search(*queries: str, rows=ROWS) -> list[list[str]]:
+def run_node(asset: str, expression: str, data: object = None):
+    """載入網站的 JavaScript 檔，回傳運算式的結果；運算式可以用 data。"""
     node = shutil.which("node")
     if not node:
         if os.environ.get("CI"):
             pytest.fail("CI 必須有 Node 才能測試網站的 JavaScript。")
         pytest.skip("沒有安裝 Node")
-    script = """
+    script = f"""
       const fs = require('fs');
       globalThis.window = globalThis;
       (0, eval)(fs.readFileSync(process.argv[1], 'utf8'));
-      const { rows, queries } = JSON.parse(fs.readFileSync(0, 'utf8'));
-      const prepared = rows.map(ProductSearch.prepare);
-      console.log(JSON.stringify(queries.map((q) => ProductSearch.find(prepared, q).map((p) => p.code))));
+      const data = JSON.parse(fs.readFileSync(0, 'utf8'));
+      console.log(JSON.stringify({expression}));
     """
     result = subprocess.run(
-        [node, "-e", script, str(site.ASSETS / "search.js")],
-        input=json.dumps({"rows": rows, "queries": queries}), capture_output=True, text=True, timeout=30, check=True,
+        [node, "-e", script, str(site.ASSETS / asset)],
+        input=json.dumps(data), capture_output=True, text=True, timeout=30, check=True,
     )
     return json.loads(result.stdout)
+
+
+def search(*queries: str, rows=ROWS) -> list[list[str]]:
+    return run_node("search.js", """(() => {
+      const prepared = data.rows.map(ProductSearch.prepare);
+      return data.queries.map((q) => ProductSearch.find(prepared, q).map((p) => p.code));
+    })()""", {"rows": rows, "queries": queries})
 
 
 def test_chinese_words_match_with_or_without_spaces():

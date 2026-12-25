@@ -119,8 +119,20 @@ body.a {
   font-size: 14px;
 }
 .a .selected-products li { grid-template-columns: 50px minmax(0, 1fr) max-content; }
-.a .selected-products li > a { display: block; align-content: center; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
-.a .selected-products li > a:hover { text-decoration: underline; }
+.a .compare-copy { display: grid; min-width: 0; }
+.a .compare-copy > a { display: block; align-content: center; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
+.a .compare-copy > a:hover { text-decoration: underline; }
+.a .compare-price { font-weight: 700; }
+.a .unit-line { color: var(--secondary); font-size: 13px; overflow-wrap: anywhere; }
+.a .unit-best { display: inline-block; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; background: #e5ebf7; color: var(--accent); }
+.a .unit-summary, .a .unit-help, .a .compare-source p, .a .compare-status { color: var(--secondary); font-size: 14px; }
+.a .unit-help { color: var(--muted); font-size: 13px; margin-block: 4px 16px; }
+.a .compare-source { margin-block-start: 8px; }
+.a .compare-source-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.a .compare-source-actions button, .a .compare-toggle { font-size: 14px; }
+.a .compare-toggle[aria-disabled="true"] { color: var(--muted); background: var(--soft); cursor: default; }
+.a .compare-status { flex-basis: 100%; }
+.a .unit-note { color: var(--muted); font-size: 13px; }
 .a .compare-key { display: flex; gap: 6px; align-items: center; font-weight: 700; }
 .a .remove, .a .compare-results button { padding-inline: 8px; font-weight: 400; min-width: 48px; }
 .a .compare-form label { display: inline-block; margin-block-end: 4px; font-size: 14px; font-weight: 700; }

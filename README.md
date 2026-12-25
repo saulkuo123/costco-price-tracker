@@ -93,4 +93,8 @@ uv run --extra dev pytest
 
 The public online catalog provides no in-store prices. About 2,500 products, including some tyres and warehouse-only items, have no published price and appear as **價格未公開**.
 
+Costco rounds its unit prices up to the next NT$0.01, which overstates cheap units by up to about 12% (NT$1,100 for 7,680 sheets is listed as NT$0.15, not NT$0.143). When the quantity in the product name agrees with Costco's figure, the site divides the price by that quantity and labels the result **本站計算**. Otherwise it shows Costco's figure as is.
+
+The compare list is saved only in the visitor's browser. A link with `?ids=` shows the products in the link and leaves the visitor's own list unchanged.
+
 The previous tracker is archived in [legacy/](legacy/README.md).
