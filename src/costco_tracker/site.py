@@ -272,7 +272,8 @@ def _layout(page: str, title: str, body: str, data_date: str | None, images: str
     home_current = ' aria-current="page"' if page == "home" else ""
     browse_current = ' aria-current="page"' if page == "browse" else ""
     compare_current = ' aria-current="page"' if page == "compare" else ""
-    chart = f'<script src="{root}assets/chart.js{version}" defer></script>' if page != "home" else ""
+    names = [*(["chart.js"] if page != "home" else []), *(["search.js"] if page != "product" else []), "site.js"]
+    scripts = "\n  ".join(f'<script src="{root}assets/{name}{version}" defer></script>' for name in names)
     return f'''<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -283,8 +284,7 @@ def _layout(page: str, title: str, body: str, data_date: str | None, images: str
   <title>{_text(title)}｜{SITE_NAME}</title>
   <link rel="stylesheet" href="{root}assets/base.css{version}">
   <link rel="stylesheet" href="{root}assets/style.css{version}">
-  {chart}
-  <script src="{root}assets/site.js{version}" defer></script>
+  {scripts}
 </head>
 <body class="a" data-page="{page}">
   <a class="skip" href="#main">跳到主要內容</a>
@@ -377,16 +377,20 @@ def _home(
     has_baseline: bool, mature: bool,
 ) -> str:
     drops = sections["drops"]
-    if drops:
-        hero = drops[0]
+    # 主打要買得到；缺貨和庫存未公開的留在下方清單
+    hero = next((product for product in drops if product.stock in {"inStock", "lowStock"}), None)
+    if hero:
         lead = f'''<article class="lead-story"><a href="p/{quote(hero.code, safe='')}.html">
           <div class="lead-image">{_photo(hero)}</div>
-          <div class="lead-copy"><p class="lead-label">{_DROP_DAYS} 天內降最多</p><h2>{_name(hero.name)}</h2>
+          <div class="lead-copy"><p class="lead-label">有貨商品 {_DROP_DAYS} 天內降最多</p><h2>{_name(hero.name)}</h2>
             <div class="lead-figures"><strong>{_money(hero.price)}</strong>
               <span class="delta">{_drop(hero)}</span></div>
             <span class="lead-link">看價格紀錄</span>
           </div>
         </a></article>'''
+    elif drops:
+        lead = f'''<div class="lead-story lead-empty"><h2>{_DROP_DAYS} 天內降價的商品，目前沒有查到有貨的</h2>
+          <p><a class="lead-link" href="#drops">看降價清單</a></p></div>'''
     else:
         if data_date != reference.isoformat():
             headline = "今日尚無抓取紀錄"
@@ -401,7 +405,7 @@ def _home(
     end_day = date.fromordinal(min(date.max.toordinal(), reference.toordinal() + 3)).isoformat()
     ending_note = f"3 天內截止（至 {_short(end_day)}）"
     shelves = (
-        ("drops", f"{_DROP_DAYS} 天內降價", drops[1:], no_drops, 3, "", note),
+        ("drops", f"{_DROP_DAYS} 天內降價", [product for product in drops if product is not hero], no_drops, 3, "", note),
         ("ending", "即將到期", sections["ending"], "未查到三天內到期的優惠", 3, "", ending_note),
         ("deals", "正在特價", sections["deals"], "未查到正在特價的商品", 4, "a-grid", "依折扣幅度排列"),
         ("new_arrivals", "新上架", sections["new_arrivals"], "今日未查到新上架商品", 2, "", ""),

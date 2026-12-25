@@ -74,7 +74,7 @@ def test_home_sections_use_last_daily_prices_and_visible_discounts(tmp_path):
     assert urls(home.select_one("#restocked")) == ["p/restock.html"]
     assert urls(home.select_one("#out_of_stock")) == ["p/out.html"]
     assert home.select_one("#out_of_stock h2").text == "最近缺貨"
-    assert home.select_one(".lead-label").text == "3 天內降最多"
+    assert home.select_one(".lead-label").text == "有貨商品 3 天內降最多"
     assert home.select_one("#ending .shelf-heading p").text == "3 天內截止（至 12/7）"
     assert urls(home.select_one("#delisted")) == ["p/missing.html"]
     assert home.select_one("footer time")["datetime"] == "2026-12-04"
@@ -113,7 +113,7 @@ def test_drop_shelf_covers_three_days_and_shows_percent(tmp_path):
 
     assert cli_status("build-site", "--db", str(db), "--out", str(out)) == 0
     home = read_html(out / "index.html")
-    assert home.select_one(".lead-label").text == "3 天內降最多"
+    assert home.select_one(".lead-label").text == "有貨商品 3 天內降最多"
     assert home.select_one(".lead-story a")["href"] == "p/recent.html"
     assert home.select_one(".lead-story .delta").text == "3 天內降 $200（20%）"
     assert home.select_one("#drops h2").text == "3 天內降價"
@@ -127,6 +127,38 @@ def test_drop_shelf_covers_three_days_and_shows_percent(tmp_path):
     assert verdict("today") == ("比昨天便宜", "較前日降 $50（10%）。")
     assert verdict("recent") == ("3 天內降價", "3 天內降 $200（20%）。")
     assert verdict("sale") == ("現在買比原價省 $100（17%）", "")
+
+
+def _drops_home(tmp_path, stock: dict[str, tuple[int, str | None]]):
+    """每項商品前三天 1000 元，第四天降到指定售價；回傳首頁。"""
+    folder, db, out = tmp_path / "snapshots", tmp_path / "prices.db", tmp_path / "site"
+    for day in range(1, 5):
+        snapshot(folder, day, *(
+            product(code, price=price if day == 4 else 1000, stock_status=status)
+            for code, (price, status) in stock.items()
+        ), *filler(50))
+    ingest_directory(folder, db)
+    site.build_site(db, out)
+    return read_html(out / "index.html")
+
+
+def test_home_lead_skips_products_that_cannot_be_bought(tmp_path):
+    home = _drops_home(tmp_path, {
+        "sold-out": (100, "outOfStock"), "unknown": (200, None), "odd": (300, "somethingNew"),
+        "low": (400, "lowStock"), "plenty": (500, "inStock"),
+    })
+    assert home.select_one(".lead-story a")["href"] == "p/low.html"
+    # 沒當主打的照降價比例留在清單，缺貨仍有標示
+    assert urls(home.select_one("#drops")) == [f"p/{code}.html" for code in ("sold-out", "unknown", "odd", "plenty")]
+    assert home.select_one('#drops [href="p/sold-out.html"] .stock-text').text == "線上缺貨"
+
+
+def test_home_lead_explains_when_no_dropped_product_is_in_stock(tmp_path):
+    home = _drops_home(tmp_path, {"sold-out": (100, "outOfStock"), "unknown": (200, None)})
+    lead = home.select_one(".lead-empty")
+    assert lead.select_one("h2").text == "3 天內降價的商品，目前沒有查到有貨的"
+    assert lead.select_one("a")["href"] == "#drops"
+    assert urls(home.select_one("#drops")) == ["p/sold-out.html", "p/unknown.html"]
 
 
 def test_product_page_always_shows_percent_off_regular_price(tmp_path):
