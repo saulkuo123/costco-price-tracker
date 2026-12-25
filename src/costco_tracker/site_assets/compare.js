@@ -44,8 +44,9 @@ window.CompareTools = (() => {
 
   // 好市多的標示是進位後的數字，實際落在 value - slack 到 value 之間；範圍重疊就分不出高低
   function lowest(items) {
-    const epsilon = 1e-7;
     const ceiling = Math.min(...items.map(({ unit }) => unit.value));
+    // 畫面上 10 元以下顯示三位小數、以上兩位；看不出差別的當成一樣
+    const epsilon = ceiling < 10 ? 0.0005 : 0.005;
     const possible = items.filter(({ unit }) => (unit.slack
       ? unit.value - unit.slack < ceiling - epsilon || unit.value <= ceiling + epsilon
       : unit.value <= ceiling + epsilon));

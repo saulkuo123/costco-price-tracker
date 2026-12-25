@@ -497,11 +497,10 @@ def _verdict(product: SiteProduct, comparison: str) -> tuple[str, str]:
 
 
 _PACKS = "入|包|捲|卷|盒|箱|瓶|罐|袋|串|組|條"
-_LOOSE_PACK = re.compile(rf"[Xx×*]\s*\d|\d\s*(?:{_PACKS})")
 
 
 def _name_quantities(name: str, unit: str) -> tuple[list[float], bool]:
-    """品名裡寫明的總數量（以 unit 計），例如「120抽 X 64入」是 7680 張；以及包數是不是都算進去了。"""
+    """品名裡寫明的總數量（以 unit 計），例如「120抽 X 64入」是 7680 張；以及品名的數字是不是都算進去了。"""
     base, per_base = _UNIT_BASE.get(unit, (unit, 1))
     words = {"100公克": _NAME_WEIGHTS, "100毫升": _NAME_VOLUMES}.get(base) or (_SHEETS if unit in _SHEETS else {unit: 1})
     # 前面緊接數字或 + - ~ / 的不是單純的數量（6+2片、2-3片）
@@ -516,7 +515,7 @@ def _name_quantities(name: str, unit: str) -> tuple[list[float], bool]:
             total *= int(count)
         if total > 0:
             totals.append(total)
-    return totals, not _LOOSE_PACK.search(pattern.sub(" ", text))
+    return totals, not re.search(r"\d", pattern.sub(" ", text))
 
 
 def _unit_price(name: str, price: float | None, source: float | None, unit: str | None) -> UnitPrice | None:
@@ -534,8 +533,8 @@ def _unit_price(name: str, price: float | None, source: float | None, unit: str 
     # 標示低於 $0.03 時，差一倍的數量也可能碰巧吻合，不能當證明
     if source >= 0.03 and source - 0.01 + 1e-9 < value <= source + 1e-9:
         return UnitPrice(value, unit, own=True)
-    # 還有包數沒算進去時，差距可能是我們沒讀懂品名，不能說標示有問題
-    return UnitPrice(source, unit, odd=complete and abs(value - source) > max(0.01, source * 0.05))
+    # 品名還有別的數字時，差距可能是我們沒讀懂，不能說標示有問題
+    return UnitPrice(source, unit, odd=complete and len(totals) == 1 and abs(value - source) > max(0.01, source * 0.05))
 
 
 def _site_unit_price(product: SiteProduct) -> UnitPrice | None:
@@ -556,7 +555,7 @@ def _unit_row(unit: UnitPrice) -> Row:
 def _unit_label(unit: UnitPrice | None) -> str:
     if unit is None:
         return "未公開"
-    amount = f"{unit.value:.3f}" if unit.own and unit.value < 1 else _num(unit.value)
+    amount = f"{unit.value:.3f}" if unit.own and unit.value < 10 else _num(unit.value)
     note = "本站計算" if unit.own else "好市多標示，和品名的數量對不上" if unit.odd else "好市多標示"
     return f'${amount}／{_text(unit.unit)}<span class="unit-note">（{note}）</span>'
 

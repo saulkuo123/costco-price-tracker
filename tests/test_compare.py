@@ -49,6 +49,10 @@ def test_unit_price_keeps_the_source_value_without_a_reliable_quantity(name, sou
     ("冷凍蝦仁 2磅 / 908公克 X 8包", 3000, 187.5, "磅"),    # X 8包沒有接在「2磅」後面，總量不完整
     ("即食飯 8包 X 500公克", 800, 0.2, "公克"),            # 包數寫在前面
     ("洗髮乳 400毫升 2入", 1089, 136.13, "100毫升"),       # 入數沒有寫 X
+    ("鮮奶 2 X 1.89公升", 289, 76.46, "公升"),             # 倍數寫在前面
+    ("香皂 100公克 16塊", 320, 20.0, "100公克"),           # 沒列出的量詞
+    ("洗髮精 500毫升 潤髮乳 500毫升", 400, 40.0, "100毫升"),  # 兩瓶一樣大，總量是兩倍
+    ("某水果 2 - 3公斤", 500, 200.0, "公斤"),              # 重量是範圍
 ])
 def test_unit_price_does_not_judge_when_the_total_is_unclear(name, price, source, unit):
     found = site._unit_price(name, price, source, unit)
@@ -130,6 +134,9 @@ def test_rounding_ties_and_unusable_unit_prices():
     # 進位後不同就能分高低；算出來完全相同則並列
     assert summary(unit("a", "張", 0.15, slack=0.01), unit("b", "張", 0.14, slack=0.01))[0] == ["b"]
     assert summary(unit("a", "張", 0.5), unit("b", "張", 0.5), unit("c", "張", 0.6))[0] == ["a", "b"]
+    # 畫面上看起來一樣的金額不能只標其中一個
+    assert summary(unit("a", "100公克", 72.551), unit("b", "100公克", 72.553))[0] == ["a", "b"]
+    assert summary(unit("a", "100毫升", 1.831), unit("b", "100毫升", 1.834))[0] == ["a"]
     # 對不上品名、已下架、沒有單價的都不能當最低
     best, message = summary(
         unit("odd", "張", 0.01, odd=True), unit("gone", "張", 0.02, status="已下架"),

@@ -473,7 +473,7 @@
       line.append('單價：好市多沒有提供');
       return line;
     }
-    const amount = unit.value < 1 && !unit.slack ? unit.value.toFixed(3) : number.format(unit.value);
+    const amount = unit.value < 10 && (!unit.slack || unit.slack < .01) ? unit.value.toFixed(3) : number.format(unit.value);
     // slack 不是一分錢，代表已經從每公克、每公斤換算過
     const notes = [!unit.slack ? '本站計算' : unit.slack === .01 ? '好市多標示' : '由好市多標示換算'];
     if (unit.odd) notes.push('和品名的數量對不上');
@@ -504,6 +504,8 @@
     const usable = (codes) => Array.from({ length: 4 }, (_, i) => (
       byCode.get(codes[i])?.comparable && codes.indexOf(codes[i]) === i ? codes[i] : ''
     ));
+    // 畫面為了保留線條顏色，順序可能和存的不同，所以只看有哪些品號
+    const sameCodes = (a, b) => a.length === b.length && a.every((code) => b.includes(code));
     const source = main.querySelector('.compare-source');
     const saved = savedCompare();
     const stored = saved.read();
@@ -512,7 +514,7 @@
     // own：畫面上是使用者自己的清單，改動會存起來。別人分享的網址只照網址顯示，不碰存好的清單。
     // 自己的清單也會寫進網址方便分享，所以用 history.state 記住它是自己的
     let own = Boolean(stored) && (!params.get('ids') || Boolean(window.history.state?.own)
-      || codesInUrl.filter(Boolean).join() === stored.join());
+      || sameCodes(codesInUrl.filter(Boolean), stored));
     const slots = own ? usable(stored) : requested;
     let unmount = () => {};
     let version = 0;
@@ -541,7 +543,12 @@
         const button = el('button', 'secondary', label);
         button.type = 'button';
         button.addEventListener('click', () => {
-          action();
+          const current = saved.read();
+          if (!current) {
+            showSource();
+            return;
+          }
+          action(current);
           own = true;
           showSelection(true);
           showMatches();
@@ -549,18 +556,21 @@
         });
         actions.append(button);
       };
-      if (mine.length) choose('看我的清單（' + mine.length + ' 項）', () => slots.splice(0, 4, ...usable(saved.read() || [])));
-      if (slots.some(Boolean)) choose(mine.length ? '用這份取代我的清單' : '存成我的清單', () => {});
+      const mineCount = usable(mine).filter(Boolean).length;
+      if (mineCount) choose('看我的清單（' + mineCount + ' 項）', (current) => slots.splice(0, 4, ...usable(current)));
+      if (slots.some(Boolean)) choose(mineCount ? '用這份取代我的清單' : '存成我的清單', () => {});
       source.append(actions);
     }
 
     onListChange(() => {
       const mine = own && saved.read();
       if (!mine) {
+        const focused = source.contains(document.activeElement);
         showSource();
+        if (focused) source.focus();
         return;
       }
-      if (mine.join() === slots.filter(Boolean).join()) return;
+      if (sameCodes(usable(mine).filter(Boolean), slots.filter(Boolean))) return;
       // 還在清單裡的商品留在原位，線條顏色才不會變
       slots.forEach((code, i) => { if (!mine.includes(code)) slots[i] = ''; });
       for (const code of usable(mine)) if (code && !slots.includes(code)) slots[slots.indexOf('')] = code;
