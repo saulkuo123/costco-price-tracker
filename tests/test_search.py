@@ -77,6 +77,14 @@ def test_mixed_latin_and_chinese_without_spaces():
 def test_removing_spaces_does_not_invent_numbers_or_short_latin_words():
     # 「5 0」不是 50，「Plain V」不是 nv
     assert search("50", "nv") == [[], []]
+    rows = [{"code": "1", "name": "商品 5 0 款"}, {"code": "2", "name": "Sealed 燈罩"}]
+    assert search("50款", "商品50", "led燈", rows=rows) == [[], [], []]
+
+
+def test_english_names_and_punctuation():
+    assert search("bathtissue", "科克蘭、衛生紙", "科克蘭，衛生紙", "、") == [
+        ["100001", "100002"], ["100001", "100003"], ["100001", "100003"], []]
+    assert search("1,000張", rows=[{"code": "1", "name": "濾紙 1,000張"}]) == [["1"]]
 
 
 def test_exact_matches_come_first():
@@ -86,7 +94,9 @@ def test_exact_matches_come_first():
     # 品名直接含有整個搜尋詞的，排在拆開才符合的前面
     assert search("科克蘭濕式") == [["100003"]]
     rows = [{"code": "1", "name": "無糖 黃豆 豆漿"}, {"code": "2", "name": "有機無糖豆漿"}, {"code": "3", "name": "無糖 豆漿"}]
-    assert search("無糖豆漿", rows=rows) == [["2", "3", "1"]]
+    # 只差空格也算品名相同；英文品名相同也排最前面
+    assert search("無糖豆漿", rows=rows) == [["3", "2", "1"]]
+    assert search("tissue")[0][0] == "100008"
 
 
 def test_latin_words_prefer_whole_words():

@@ -188,6 +188,7 @@ body.a {
 /* Additional states keep the prototype's paper, ink and price-slip palette. */
 .a .lead-empty { min-height: 240px; display: grid; align-content: center; padding: 32px; }
 .a .lead-empty h2 { font: 700 clamp(24px, 3vw, 36px)/1.3 var(--display); }
+.a .lead-empty .lead-link { display: inline-flex; align-items: center; min-height: 44px; margin-block-start: 0; }
 .a .shelf-empty { color: var(--muted); padding-block: 8px 12px; font-size: 14px; border-bottom: 1px solid var(--rule); }
 .a .a-bottom-shelves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .a .a-lows { margin-block-end: 24px; }

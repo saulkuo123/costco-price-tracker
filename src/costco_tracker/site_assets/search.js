@@ -6,20 +6,27 @@ window.ProductSearch = (() => {
 
   const normalize = (text) => text.normalize('NFKC').toLowerCase().trim();
   const squeeze = (text) => text.replace(/\s+/gu, '');
+  // 只去掉中文旁邊的空格；英數之間的留著，「5 0 款」才不會變成 50款
+  const glue = (text) => text.replace(/(?<=\p{Script=Han})\s+|\s+(?=\p{Script=Han})/gu, '');
 
   function prepare(product) {
     const codeKey = normalize(product.code);
     const nameKey = normalize(product.name);
+    const englishKey = normalize(product.english || '');
     return {
-      ...product, codeKey, nameKey, compact: squeeze(nameKey),
-      search: [codeKey, nameKey, normalize(product.english || '')].join(' '),
+      ...product, codeKey, nameKey, englishKey, glued: glue(nameKey),
+      letters: squeeze(nameKey) + ' ' + squeeze(englishKey),
+      search: [codeKey, nameKey, englishKey].join(' '),
     };
   }
 
-  // 去掉空格會把不相干的數字或短英文接在一起（「5 0」變成 50），所以只用在中文和較長的英文
-  const joinable = (word) => han.test(word) || /^[a-z]{5,}$/u.test(word);
-  const contains = (product, word) => product.search.includes(word)
-    || (joinable(word) && product.compact.includes(word));
+  // 不管空格的比對：中文直接比；英文全部接起來容易湊出不相干的字，所以至少要五個字母
+  function containsJoined(product, word) {
+    if (han.test(word)) return wholeWord(product.glued, word);
+    return /^[a-z]{5,}$/u.test(word) && product.letters.includes(word);
+  }
+
+  const contains = (product, word) => product.search.includes(word) || containsJoined(product, word);
 
   // 英數要是完整的單字：TV 不算在 KTV 裡，LED 不算在 sealed 裡
   function wholeWord(text, word) {
@@ -56,11 +63,11 @@ window.ProductSearch = (() => {
     return total;
   }
 
-  // 數字越小越符合：0 品號或品名相同、1 品名含有整個搜尋詞、2 每個詞都找得到、3 以上要拆開才找得到
+  // 數字越小越符合：0 品號或品名相同（不管空格）、1 品名含有整個搜尋詞、2 每個詞都找得到、3 以上要拆開才找得到
   function rank(product, query, words) {
-    if (product.codeKey === query || product.nameKey === query) return 0;
-    const whole = squeeze(query);
-    if (wholeWord(product.nameKey, query) ||(joinable(whole) && product.compact.includes(whole))) return 1;
+    const joined = glue(query);
+    if ([product.codeKey, product.glued, product.englishKey].includes(joined)) return 0;
+    if (wholeWord(product.nameKey, query) || containsJoined(product, joined)) return 1;
     let extra = 0;
     for (const word of words) {
       if (contains(product, word)) continue;
@@ -72,8 +79,9 @@ window.ProductSearch = (() => {
 
   function find(products, text) {
     const query = normalize(text);
-    if (!query) return [];
-    const words = query.split(/\s+/u);
+    // 頓號和逗號當成空格；1,000 裡的逗號要留著
+    const words = query.split(/\s+|、|,(?!\d)/u).filter(Boolean);
+    if (!words.length) return [];
     return products.map((product) => [rank(product, query, words), product])
       .filter(([score]) => score < Infinity)
       .sort((a, b) => a[0] - b[0])
