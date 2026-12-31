@@ -54,7 +54,7 @@ window.CompareTools = (() => {
   }
 
   function unitSummary(items) {
-    const usable = items.filter(({ unit, status }) => unit && !unit.odd && status !== '已下架');
+    const usable = items.filter(({ unit, status, expired }) => unit && !unit.odd && status !== '已下架' && !expired);
     const groups = new Map();
     for (const item of usable) groups.set(item.unit.per, [...(groups.get(item.unit.per) || []), item]);
     const best = [];

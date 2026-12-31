@@ -119,6 +119,13 @@ def test_lowest_unit_price_is_marked_within_the_same_unit():
     assert best == ["b"] and message == ""
 
 
+def test_expired_price_is_excluded_but_counts_as_a_selection():
+    expired = unit("old", "100公克", 5.1) | {"expired": True}
+    current = unit("current", "100公克", 5.2)
+    assert summary(expired, current) == [[], "能比較單價的商品不到兩項。"]
+    assert summary(expired, current, unit("other", "100公克", 8)) == [["current"], ""]
+
+
 def test_different_units_are_never_compared():
     best, message = summary(unit("a", "張", 0.143), unit("b", "100公克", 0.1), unit("c", "包", 30))
     assert best == []

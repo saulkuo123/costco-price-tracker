@@ -3,6 +3,8 @@
   'use strict';
   const main = document.getElementById('main');
   const page = document.body.dataset.page;
+  const day = window.Deals.calendar();
+  window.Deals.watchDate(day.today);
   const params = new URLSearchParams(location.search);
   const number = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
   const money = (amount) => Number.isFinite(amount) ? '$' + number.format(amount) : '價格未公開';
@@ -56,7 +58,7 @@
 
   function products() {
     catalog ??= json('data/products.json').then((rows) => {
-      return rows.filter((row) => codePattern.test(row.code)).map(window.ProductSearch.prepare);
+      return rows.filter((row) => codePattern.test(row.code)).map(day.prepare).map(window.ProductSearch.prepare);
     }).catch((error) => {
       catalog = null;
       throw error;
@@ -154,8 +156,7 @@
     const meta = el('div', 'item-meta');
     if (product.status) meta.append(el('span', 'stock-text', product.status));
     if (product.end) {
-      const [month, day] = product.end.slice(5).split('-').map(Number);
-      meta.append(el('span', 'ends', month + '/' + day + ' 截止'));
+      meta.append(el('span', 'ends', day.label(product.end)));
     }
     copy.append(meta);
     const amount = el('div', 'item-amount');
@@ -199,7 +200,56 @@
     window.history.replaceState(state, '', url);
   }
 
+  async function refreshDeals() {
+    for (const item of main.querySelectorAll('[data-end]')) {
+      const end = item.dataset.end;
+      const label = item.querySelector('.ends');
+      if (label) label.textContent = day.label(end);
+      else if (day.expired(end)) {
+        item.querySelector('.item-meta, .lead-figures').append(el('span', 'ends', '優惠已結束'));
+      }
+    }
+    const ending = main.querySelector('#ending');
+    const deals = main.querySelector('#deals');
+    function reveal() {
+      for (const fallback of main.querySelectorAll('.deal-fallback')) fallback.remove();
+      ending.hidden = deals.hidden = false;
+    }
+    if (document.querySelector('footer time')?.dateTime === day.today) return reveal();
+
+    // 跨日後，原本未列入前三天或超出靜態清單上限的商品也可能要補上。
+    ending.querySelector('.shelf-heading p').textContent = '3 天內截止（至 ' + day.short(day.through) + '）';
+    for (const shelf of [ending, deals]) {
+      shelf.replaceChildren(shelf.querySelector('.shelf-heading'), el('p', 'shelf-empty', '載入優惠中'));
+    }
+    let rows;
+    try {
+      rows = await products();
+    } catch {
+      for (const fallback of main.querySelectorAll('.deal-fallback')) {
+        fallback.append(el('p', 'shelf-empty', '無法載入優惠，請重新整理頁面。'));
+      }
+      return;
+    }
+    const active = rows.filter(row => !row.excludeHome && discountRate(row) > 0);
+    const savingOrder = (a, b) => (b.base - b.price) - (a.base - a.price) || a.code.localeCompare(b.code);
+    const soon = active.filter(day.ending).sort((a, b) => a.end.localeCompare(b.end) || savingOrder(a, b));
+    active.sort((a, b) => discountRate(b) - discountRate(a) || savingOrder(a, b));
+    function show(shelf, items, size, empty) {
+      if (!items.length) {
+        shelf.lastChild.textContent = empty;
+        return;
+      }
+      shelf.lastChild.remove();
+      pages(shelf, items, browseCard, size);
+    }
+    show(ending, soon, 3, '目前沒有 3 天內截止的優惠。');
+    show(deals, active, 4, '目前沒有特價商品。');
+    reveal();
+  }
+
   function home() {
+    refreshDeals();
     const form = main.querySelector('form');
     const input = form.querySelector('input');
     const results = document.getElementById('results');
@@ -262,8 +312,7 @@
     const off = discountRate(product);
     if (off) meta.append(el('span', 'delta', '省 ' + money(product.base - product.price) + percentLabel(off)));
     if (product.end) {
-      const [month, day] = product.end.slice(5).split('-').map(Number);
-      meta.append(el('span', 'ends', month + '/' + day + ' 截止'));
+      meta.append(el('span', 'ends', day.label(product.end)));
     }
     if (product.status) meta.append(el('span', 'stock-text', product.status));
     copy.append(name, meta);
@@ -397,6 +446,19 @@
   }
 
   function product() {
+    const verdict = main.querySelector('.verdict');
+    const end = verdict.dataset.end;
+    if (day.expired(end)) {
+      verdict.querySelector('h2').textContent = '優惠已結束';
+      verdict.lastElementChild.textContent = '售價與單價為最後紀錄，請至好市多確認最新價格。';
+      main.querySelector('.price-block span').textContent = '最後紀錄售價';
+      main.querySelector('.regular-price').remove();
+      main.querySelector('.deadline').append('（已結束）');
+    } else if (end === day.today) {
+      main.querySelector('.deadline').append('（今天截止）');
+    }
+    main.querySelector('.deal-fallback')?.remove();
+    verdict.hidden = main.querySelector('.price-block').hidden = false;
     const figure = main.querySelector('figure');
     try {
       window.PriceChart.mount(figure, [JSON.parse(figure.dataset.history)]);
@@ -478,6 +540,7 @@
     const notes = [!unit.slack ? '本站計算' : unit.slack === .01 ? '好市多標示' : '由好市多標示換算'];
     if (unit.odd) notes.push('和品名的數量對不上');
     if (product.status === '已下架') notes.push('已下架');
+    if (product.expired) notes.push('優惠已結束');
     if (notes.length > 1) notes.push('不列入比較');
     line.append('單價 $' + amount + '／' + unit.per + '（' + notes.join('，') + '）');
     if (best) line.append(' ', el('strong', 'unit-best', '單價最低'));
@@ -597,7 +660,8 @@
           const link = productLink(product, '', '');
           appendName(link, product.name);
           const copy = el('div', 'compare-copy');
-          copy.append(link, el('span', 'compare-price', money(product.price) + (product.status ? '・' + product.status : '')),
+          const deadline = product.end ? '・' + day.label(product.end) : '';
+          copy.append(link, el('span', 'compare-price', money(product.price) + deadline + (product.status ? '・' + product.status : '')),
             unitLine(product, units.best.includes(product.code)));
           const remove = el('button', 'remove', '移除');
           remove.type = 'button';

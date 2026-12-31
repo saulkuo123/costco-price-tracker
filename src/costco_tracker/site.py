@@ -293,7 +293,7 @@ def _layout(page: str, title: str, body: str, data_date: str | None, images: str
     compare_current = ' aria-current="page"' if page == "compare" else ""
     names = [
         *(["chart.js"] if page != "home" else []), *(["search.js"] if page != "product" else []),
-        *(["compare.js"] if page in {"product", "compare"} else []), "site.js",
+        *(["compare.js"] if page in {"product", "compare"} else []), "deals.js", "site.js",
     ]
     scripts = "\n  ".join(f'<script src="{root}assets/{name}{version}" defer></script>' for name in names)
     return f'''<!doctype html>
@@ -361,7 +361,8 @@ def _card(product: SiteProduct, section: str) -> str:
         meta.append(("delta", "恢復供貨"))
     detail = "".join(f'<span class="{cls}">{_text(label)}</span>' for cls, label in meta)
     price_class = "item-price" if product.price is not None else "private-price"
-    return f'''<li class="item"><a class="item-link" href="p/{quote(product.code, safe='')}.html">
+    deadline = f' data-end="{_text(product.end)}"' if product.end else ""
+    return f'''<li class="item"{deadline}><a class="item-link" href="p/{quote(product.code, safe='')}.html">
       {_photo(product)}
       <div class="item-copy"><span class="item-name">{_name(product.name)}</span><div class="item-meta">{detail}</div></div>
       <div class="item-amount"><strong class="{price_class}">{_money(product.price)}</strong>{regular}</div>
@@ -383,7 +384,22 @@ def _shelf(
         summary = f"展開 {len(more):,} 項" if tail else f"展開其餘 {len(more):,} 項"
         shown += f'<details class="more"><summary>{summary}</summary>{items(more)}{tail}</details>'
     subtitle = f"<p>{note}</p>" if note else ""
-    return f'<section class="shelf {layout}" id="{key}"><div class="shelf-heading"><h2>{heading}</h2>{subtitle}</div>{shown}</section>'
+    pending = " hidden" if key in {"ending", "deals"} else ""
+    return f'<section class="shelf {layout}" id="{key}"{pending}><div class="shelf-heading"><h2>{heading}</h2>{subtitle}</div>{shown}</section>'
+
+
+def _deal_fallback(heading: str, entries: list[SiteProduct], data_date: str | None, layout: str) -> str:
+    rows = "".join(
+        f'<li class="item"><a class="item-link" href="p/{quote(item.code, safe="")}.html">'
+        f'<span class="item-name">{_name(item.name)}</span>'
+        f'<strong class="item-price">{_money(item.price)}</strong></a></li>'
+        for item in entries
+    )
+    prices = f'<ul class="item-list">{rows}</ul>' if rows else '<p class="shelf-empty">沒有優惠紀錄。</p>'
+    return f'''<section class="shelf deal-fallback {layout}">
+      <div class="shelf-heading"><h2>{heading}紀錄</h2></div>
+      <p class="shelf-empty">資料日期 {_date(data_date)}。售價為當日紀錄，優惠可能已結束。</p>
+      {prices}</section>'''
 
 
 def _search_form() -> str:
@@ -402,7 +418,8 @@ def _home(
     # 主打要買得到；缺貨和庫存未公開的留在下方清單
     hero = next((product for product in drops if product.stock in {"inStock", "lowStock"}), None)
     if hero:
-        lead = f'''<article class="lead-story"><a href="p/{quote(hero.code, safe='')}.html">
+        deadline = f' data-end="{_text(hero.end)}"' if hero.end else ""
+        lead = f'''<article class="lead-story"{deadline}><a href="p/{quote(hero.code, safe='')}.html">
           <div class="lead-image">{_photo(hero)}</div>
           <div class="lead-copy"><p class="lead-label">有貨商品 {_DROP_DAYS} 天內降最多</p><h2>{_name(hero.name)}</h2>
             <div class="lead-figures"><strong>{_money(hero.price)}</strong>
@@ -435,10 +452,13 @@ def _home(
         ("out_of_stock", "最近缺貨", sections["out_of_stock"], "近 7 天無新增缺貨商品", 2, "", "近 7 天"),
         ("delisted", "下架", sections["delisted"], "近 7 天無下架紀錄", 2, "", "近 7 天"),
     )
-    rendered = [
-        _shelf(key, heading, entries, empty, limit=limit, layout=layout, note=note)
-        for key, heading, entries, empty, limit, layout, note in shelves
-    ]
+    rendered = []
+    for key, heading, entries, empty, limit, layout, note in shelves:
+        markup = _shelf(key, heading, entries, empty, limit=limit, layout=layout, note=note)
+        if key in {"ending", "deals"}:
+            title = "近期到期優惠" if key == "ending" else "特價"
+            markup += _deal_fallback(title, entries[:limit], data_date, layout)
+        rendered.append(markup)
     lows = _shelf("lows", "歷史新低", sections["lows"], "目前沒有符合的商品", layout="a-lows") if mature else ""
     return f'''
       <section class="a-hero">
@@ -572,7 +592,7 @@ def _facts(product: SiteProduct) -> str:
     return f'''<dl class="facts">
       <div><dt>評分</dt><dd>{review}</dd></div>
       <div><dt>單位價格</dt><dd>{unit}</dd></div>
-      <div><dt>優惠截止</dt><dd>{end}</dd></div>{pickup}
+      <div><dt>優惠截止</dt><dd class="deadline">{end}</dd></div>{pickup}
     </dl>'''
 
 
@@ -613,6 +633,11 @@ def _product(product: SiteProduct, chart: Row, reference: date, previous: str | 
         if any(point["price"] is not None for point in product.history) else ""
     )
     actions = f'<div class="product-actions">{link}{compare}</div>' if link or compare else ""
+    pending = " hidden" if product.end else ""
+    fallback = f'''<div class="deal-fallback">
+      <p>最後紀錄售價 <strong class="{price_class}">{_money(product.price)}</strong></p>
+      <p>資料日期 {_date(price_date)}。優惠可能已結束，購買前請至好市多確認最新價格。</p>
+    </div>''' if product.end else ""
     note = "" if mature else '<p class="history-note">價格紀錄剛開始累積。</p>'
     return f'''{_crumbs("商品價格", "../")}
       <div class="a-product-hero">
@@ -623,10 +648,11 @@ def _product(product: SiteProduct, chart: Row, reference: date, previous: str | 
             <h1>{_name(product.name)}</h1>
             <span class="online-stock"><span aria-hidden="true" class="status-dot {dot}"></span>{status}</span>
           </div>
-          <div class="price-block"><div><span>{price_label}</span><strong class="{price_class}">{_money(product.price)}</strong></div>
+          {fallback}
+          <div class="price-block"{pending}><div><span>{price_label}</span><strong class="{price_class}">{_money(product.price)}</strong></div>
             <div class="regular-price"><span>原價</span><strong>{regular_label}</strong></div>
           </div>
-          <div class="verdict"><p>購買建議</p><h2>{headline}</h2><p>{explanation}</p></div>
+          <div class="verdict" data-end="{_text(product.end or '')}"{pending}><p>購買建議</p><h2>{headline}</h2><p>{explanation}</p></div>
           {actions}
         </div>
       </div>
@@ -831,6 +857,7 @@ def _build(db: PriceDB, stage: Path, reference: date | None, images: str) -> Bui
             "end": product.end, "comparable": True if any(r[1] is not None for r in chart["rows"]) else None,
             "cat": product.category if browsable else None, "sub": product.subcategory if browsable else None,
             "base": product.current["base_price"] if product.saving else None,
+            "excludeHome": True if product.saving and not on_home else None,
             "unit": _unit_row(unit) if (unit := _site_unit_price(product)) else None,
         }
         row.update((key, value) for key, value in optional.items() if value is not None)
