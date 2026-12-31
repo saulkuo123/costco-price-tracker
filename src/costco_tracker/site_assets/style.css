@@ -197,6 +197,7 @@ body.a {
 .a .lead-story .photo.missing { background: #f2e7ba; color: var(--text); }
 .a .photo-placeholder { display: grid; place-items: center; }
 .a .a-grid .item-link { grid-template-columns: minmax(0, 1fr); }
+.a .deal-fallback .item-link { grid-template-columns: minmax(0, 1fr) max-content; }
 .a .stock-timeline li { grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px; }
 .a .stock-indicator { padding: 2px 8px; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); }
 .a .stock-indicator.available { color: var(--accent); background: #e5ebf7; }

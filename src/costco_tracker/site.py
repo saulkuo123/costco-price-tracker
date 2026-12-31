@@ -388,6 +388,20 @@ def _shelf(
     return f'<section class="shelf {layout}" id="{key}"{pending}><div class="shelf-heading"><h2>{heading}</h2>{subtitle}</div>{shown}</section>'
 
 
+def _deal_fallback(heading: str, entries: list[SiteProduct], data_date: str | None, layout: str) -> str:
+    rows = "".join(
+        f'<li class="item"><a class="item-link" href="p/{quote(item.code, safe="")}.html">'
+        f'<span class="item-name">{_name(item.name)}</span>'
+        f'<strong class="item-price">{_money(item.price)}</strong></a></li>'
+        for item in entries
+    )
+    prices = f'<ul class="item-list">{rows}</ul>' if rows else '<p class="shelf-empty">沒有優惠紀錄。</p>'
+    return f'''<section class="shelf deal-fallback {layout}">
+      <div class="shelf-heading"><h2>{heading}紀錄</h2></div>
+      <p class="shelf-empty">資料日期 {_date(data_date)}。售價為當日紀錄，優惠可能已結束。</p>
+      {prices}</section>'''
+
+
 def _search_form() -> str:
     return '''<form role="search" class="search-form" action="index.html" autocomplete="off">
       <label for="search" class="sr-only">輸入商品名稱或品號</label>
@@ -438,10 +452,13 @@ def _home(
         ("out_of_stock", "最近缺貨", sections["out_of_stock"], "近 7 天無新增缺貨商品", 2, "", "近 7 天"),
         ("delisted", "下架", sections["delisted"], "近 7 天無下架紀錄", 2, "", "近 7 天"),
     )
-    rendered = [
-        _shelf(key, heading, entries, empty, limit=limit, layout=layout, note=note)
-        for key, heading, entries, empty, limit, layout, note in shelves
-    ]
+    rendered = []
+    for key, heading, entries, empty, limit, layout, note in shelves:
+        markup = _shelf(key, heading, entries, empty, limit=limit, layout=layout, note=note)
+        if key in {"ending", "deals"}:
+            title = "近期到期優惠" if key == "ending" else "特價"
+            markup += _deal_fallback(title, entries[:limit], data_date, layout)
+        rendered.append(markup)
     lows = _shelf("lows", "歷史新低", sections["lows"], "目前沒有符合的商品", layout="a-lows") if mature else ""
     return f'''
       <section class="a-hero">
@@ -617,6 +634,10 @@ def _product(product: SiteProduct, chart: Row, reference: date, previous: str | 
     )
     actions = f'<div class="product-actions">{link}{compare}</div>' if link or compare else ""
     pending = " hidden" if product.end else ""
+    fallback = f'''<div class="deal-fallback">
+      <p>最後紀錄售價 <strong class="{price_class}">{_money(product.price)}</strong></p>
+      <p>資料日期 {_date(price_date)}。優惠可能已結束，購買前請至好市多確認最新價格。</p>
+    </div>''' if product.end else ""
     note = "" if mature else '<p class="history-note">價格紀錄剛開始累積。</p>'
     return f'''{_crumbs("商品價格", "../")}
       <div class="a-product-hero">
@@ -627,6 +648,7 @@ def _product(product: SiteProduct, chart: Row, reference: date, previous: str | 
             <h1>{_name(product.name)}</h1>
             <span class="online-stock"><span aria-hidden="true" class="status-dot {dot}"></span>{status}</span>
           </div>
+          {fallback}
           <div class="price-block"{pending}><div><span>{price_label}</span><strong class="{price_class}">{_money(product.price)}</strong></div>
             <div class="regular-price"><span>原價</span><strong>{regular_label}</strong></div>
           </div>

@@ -4,6 +4,7 @@
   const main = document.getElementById('main');
   const page = document.body.dataset.page;
   const day = window.Deals.calendar();
+  window.Deals.watchDate(day.today);
   const params = new URLSearchParams(location.search);
   const number = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
   const money = (amount) => Number.isFinite(amount) ? '$' + number.format(amount) : '價格未公開';
@@ -210,8 +211,11 @@
     }
     const ending = main.querySelector('#ending');
     const deals = main.querySelector('#deals');
-    ending.hidden = deals.hidden = false;
-    if (document.querySelector('footer time')?.dateTime === day.today) return;
+    function reveal() {
+      for (const fallback of main.querySelectorAll('.deal-fallback')) fallback.remove();
+      ending.hidden = deals.hidden = false;
+    }
+    if (document.querySelector('footer time')?.dateTime === day.today) return reveal();
 
     // 跨日後，原本未列入前三天或超出靜態清單上限的商品也可能要補上。
     ending.querySelector('.shelf-heading p').textContent = '3 天內截止（至 ' + day.short(day.through) + '）';
@@ -222,7 +226,9 @@
     try {
       rows = await products();
     } catch {
-      for (const shelf of [ending, deals]) shelf.lastChild.textContent = '無法載入優惠，請重新整理頁面。';
+      for (const fallback of main.querySelectorAll('.deal-fallback')) {
+        fallback.append(el('p', 'shelf-empty', '無法載入優惠，請重新整理頁面。'));
+      }
       return;
     }
     const active = rows.filter(row => !row.excludeHome && discountRate(row) > 0);
@@ -239,6 +245,7 @@
     }
     show(ending, soon, 3, '目前沒有 3 天內截止的優惠。');
     show(deals, active, 4, '目前沒有特價商品。');
+    reveal();
   }
 
   function home() {
@@ -450,6 +457,7 @@
     } else if (end === day.today) {
       main.querySelector('.deadline').append('（今天截止）');
     }
+    main.querySelector('.deal-fallback')?.remove();
     verdict.hidden = main.querySelector('.price-block').hidden = false;
     const figure = main.querySelector('figure');
     try {
@@ -532,6 +540,7 @@
     const notes = [!unit.slack ? '本站計算' : unit.slack === .01 ? '好市多標示' : '由好市多標示換算'];
     if (unit.odd) notes.push('和品名的數量對不上');
     if (product.status === '已下架') notes.push('已下架');
+    if (product.expired) notes.push('優惠已結束');
     if (notes.length > 1) notes.push('不列入比較');
     line.append('單價 $' + amount + '／' + unit.per + '（' + notes.join('，') + '）');
     if (best) line.append(' ', el('strong', 'unit-best', '單價最低'));
@@ -639,7 +648,7 @@
       const active = slots.flatMap((code, slot) => code ? [{ ...byCode.get(code), slot }] : []);
       count.textContent = active.length + '／4';
       selected.replaceChildren();
-      const units = window.CompareTools.unitSummary(active.filter(product => !product.expired));
+      const units = window.CompareTools.unitSummary(active);
       main.querySelector('.unit-summary').textContent = units.message;
       main.querySelector('.unit-help').hidden = !active.some((product) => product.unit);
       if (active.length) {

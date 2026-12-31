@@ -71,6 +71,13 @@ def test_home_sections_use_last_daily_prices_and_visible_discounts(tmp_path):
     assert urls(home.select_one("#ending")) == ["p/ending.html"]
     assert home.select_one("#ending .item")["data-end"] == "2026-12-06"
     assert home.select_one("#ending[hidden]") and home.select_one("#deals[hidden]")
+    for key in ("ending", "deals"):
+        fallback = home.select_one(f"#{key} + .deal-fallback:not([hidden])")
+        assert fallback and "優惠可能已結束" in fallback.text
+        assert "2026/12/04" in fallback.text and "$50" in fallback.text
+    fallback = read_html(out / "p/ending.html").select_one(".deal-fallback:not([hidden])")
+    assert fallback and "最後紀錄售價" in fallback.text and "$50" in fallback.text
+    assert "優惠可能已結束" in fallback.text and "2026/12/04" in fallback.text
     assert read_html(out / "p/ending.html").select_one(".verdict[hidden]")
     assert read_html(out / "p/ending.html").select_one(".verdict")["data-end"] == "2026-12-06"
     assert urls(home.select_one("#deals")) == ["p/ending.html", "p/lead.html"]

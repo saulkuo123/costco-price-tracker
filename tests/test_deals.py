@@ -1,6 +1,30 @@
 from test_search import run_node
 
 
+def test_return_to_tab_after_taipei_midnight():
+    assert run_node("deals.js", """(() => {
+      const events = new EventTarget();
+      globalThis.document = events;
+      window.addEventListener = events.addEventListener.bind(events);
+      let reloads = 0;
+      globalThis.location = { reload() { reloads++; } };
+      const today = Deals.calendar().today;
+      Deals.watchDate(today);
+      events.dispatchEvent(new Event('pageshow'));
+      const same = reloads;
+      Deals.watchDate('2000-01-01');
+      document.hidden = true;
+      events.dispatchEvent(new Event('visibilitychange'));
+      const hidden = reloads;
+      document.hidden = false;
+      events.dispatchEvent(new Event('visibilitychange'));
+      const visible = reloads;
+      reloads = 0;
+      events.dispatchEvent(new Event('pageshow'));
+      return [same, hidden, visible, reloads];
+    })()""") == [0, 0, 1, 1]
+
+
 def test_taipei_midnight_and_rolling_window():
     assert run_node("deals.js", """data.map(time => {
       const day = Deals.calendar(new Date(time));
